@@ -24,8 +24,12 @@ background story:
 Both run the **supervised package's** CLI, not our code:
 
 ```js
-spawn(nodeBin(), [packageCliPath(config), "serve"], { … })
+spawn(nodeBin(), ownerArgs(config), { env: { …, TLGRM_OWNER_PRELOAD: "1" } })
+// → node --import <tlgrm>/owner-preload.ts <package>/dist/cli.js serve
 ```
+
+The preload is the one piece of ours inside the owner: it relabels round video
+messages `video_note` (see [transcription.md §7](transcription.md#7-video-notes-the-video_note-tag)).
 
 `packageCliPath()` (`src/utils/paths.ts`) resolves the copy pinned in this
 repo's `node_modules` first and a Homebrew-global install second. Owner and

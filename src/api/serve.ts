@@ -26,7 +26,8 @@ import {
   logPath,
   nodeBin,
   ownCliPath,
-  packageCliPath,
+  ownerArgs,
+  ownerEnv,
   sessionPath,
 } from "../utils/paths.ts";
 import { probePort } from "../utils/port.ts";
@@ -113,7 +114,7 @@ export async function serveAccounts(options: ServeOptions = {}): Promise<number>
     ensureAccountDir(config, account);
     mkdirSync(logDir(config, account), { recursive: true });
 
-    const proc = spawn(nodeBin(), [packageCliPath(config), "serve"], {
+    const proc = spawn(nodeBin(), ownerArgs(config), {
       stdio: ["ignore", "pipe", "pipe"],
       cwd: config.projectDir,
       env: {
@@ -122,6 +123,7 @@ export async function serveAccounts(options: ServeOptions = {}): Promise<number>
         TELEGRAM_API_ID: config.apiId,
         TELEGRAM_API_HASH: config.apiHash,
         TELEGRAM_SESSION_PATH: session,
+        ...ownerEnv,
       },
     });
 

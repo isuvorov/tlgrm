@@ -7,7 +7,8 @@ import {
   logDir,
   logPath,
   nodeBin,
-  packageCliPath,
+  ownerArgs,
+  ownerEnv,
   sessionPath,
 } from "../utils/paths.ts";
 import { probeOwner } from "./probe-owner.ts";
@@ -86,7 +87,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<StartRes
   // The package expects TELEGRAM_SESSION_PATH to point at the session FILE and
   // derives the lock and socket from its directory. Our .env holds the base, so
   // it is expanded here.
-  const child = spawn(nodeBin(), [packageCliPath(config), "serve"], {
+  const child = spawn(nodeBin(), ownerArgs(config), {
     detached: true,
     stdio: ["ignore", logFd, logFd],
     cwd: config.projectDir,
@@ -96,6 +97,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<StartRes
       TELEGRAM_API_ID: config.apiId,
       TELEGRAM_API_HASH: config.apiHash,
       TELEGRAM_SESSION_PATH: session,
+      ...ownerEnv,
     },
   });
   // detached + unref: the daemon outlives its parent.

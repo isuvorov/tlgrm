@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   ACCOUNT_DIR_MODE,
   LOCK_FILE,
@@ -119,3 +119,26 @@ export function ownCliPath(): string {
   const self = fileURLToPath(import.meta.url);
   return join(dirname(self), "..", `cli${extname(self)}`);
 }
+
+/** The preload that teaches an owner to label video notes (`src/owner-preload.ts`). */
+export function ownerPreloadPath(): string {
+  // src/utils/paths.ts -> src/owner-preload.ts, lib/utils/paths.js -> lib/owner-preload.js
+  const self = fileURLToPath(import.meta.url);
+  return join(dirname(self), "..", `owner-preload${extname(self)}`);
+}
+
+/**
+ * Arguments for `node` to run an owner: the package CLI in serve mode, with
+ * our preload ahead of it when it is there. Pair with `TLGRM_OWNER_PRELOAD=1`
+ * in the child's environment — see `ownerEnv`.
+ */
+export function ownerArgs(config: Config): string[] {
+  const preload = ownerPreloadPath();
+  const cli = packageCliPath(config);
+  return existsSync(preload)
+    ? ["--import", pathToFileURL(preload).href, cli, "serve"]
+    : [cli, "serve"];
+}
+
+/** Environment flag the preload checks, so importing it elsewhere is inert. */
+export const ownerEnv = { TLGRM_OWNER_PRELOAD: "1" } as const;
