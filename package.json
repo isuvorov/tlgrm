@@ -81,7 +81,7 @@
       [
         "@semantic-release/exec",
         {
-          "prepareCmd": "node scripts/sync-version.ts"
+          "prepareCmd": "node scripts/sync-version.ts && pnpm run build"
         }
       ],
       "@semantic-release/github",

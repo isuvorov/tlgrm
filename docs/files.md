@@ -51,7 +51,7 @@ video or document by the extension in `fileName`.
 | Uses | one complete transfer; a broken one can be repeated until the term ends |
 | Wrong, used or expired link | the same `404` |
 | Server copy of a download | deleted after the transfer or at the end of the term |
-| Server copy of an upload | deleted an hour after it arrives |
+| Server copy of an upload | deleted an hour after it arrives or was last sent |
 | Request log | the secret is masked |
 | Size | 2,097,152,000 bytes, the Telegram limit |
 
@@ -71,13 +71,29 @@ proxy does not pass them, set `publicUrl` (`TLGRM_PUBLIC_URL`). The proxy must
 route `/files/` to this server and allow bodies and transfer times large enough
 for your files.
 
-## 7. Limit: 28 seconds per Telegram transfer
+## 7. Long transfers
 
-`@overpod/mcp-telegram` stops any tool call after 28 seconds, so the practical size
-is what Telegram moves in that time. Measured on one server: 50 MB took 22 seconds
-to send and 18 to fetch, 100 MB failed with `Tool call timed out after 28000ms`.
-The transfer between the agent and this server is not limited by it.
+`@overpod/mcp-telegram` stops any tool call after 28 seconds and runs calls one at
+a time. A call that carries a file therefore runs as a job in the owner: the first
+call starts it, short polls collect the result, and other tools answer meanwhile.
+The MCP call lasts as long as the transfer, up to an hour.
+
+Downloads are written to disk chunk by chunk, so the size of a file does not
+depend on memory.
+
+`check the chat before sending again` means that the owner restarted or the hour
+ran out: the file may have been sent. The transfer is never repeated on its own.
+
+The job lives in the preload (`src/owner-preload.ts`, `src/owner-jobs.ts`). If a
+package upgrade breaks it, the owner logs `transfers stay limited to 28 seconds`
+and keeps working with that limit.
 
 ## 8. Check
 
-`tests/file-links.test.ts` runs the whole path against a fake owner.
+`tests/file-links.test.ts` runs the links against a fake owner,
+`tests/owner-jobs.test.ts` runs a slow transfer against the package's real owner.
+A transfer longer than the package limit:
+
+```
+TLGRM_TEST_TRANSFER_MS=40000 node --import ./tests/preload.ts --test --test-force-exit tests/owner-jobs.test.ts
+```

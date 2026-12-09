@@ -193,7 +193,7 @@ Every failure is a single line, with no stack trace:
 | `message N not found in this chat` | Wrong `messageId` or `chatId`, or the message was deleted |
 | `message N has no audio track to transcribe` | Photo, GIF, silent video: ffmpeg found no audio stream |
 | `ffmpeg is not installed on the tlgrm host — brew install ffmpeg` | ffmpeg is not on the server's `PATH` |
-| `could not download the media of message N: …` | The owner's download failed. A big video can hit the 28 s IPC limit (§8). |
+| `could not download the media of message N: …` | The owner's download failed. |
 | `transcription of message N failed: …` | Anything else from brfly: model download, disk full, corrupted model |
 | `unknown account "x" — available: …` | Wrong `account` |
 | `cannot reach the owner of "x" … start it with tlgrm serve` | The account's owner is not running |
@@ -214,7 +214,7 @@ flag. `tlgrm` starts every owner with a preload:
 node --import <tlgrm>/src/owner-preload.ts <package>/dist/cli.js serve      (TLGRM_OWNER_PRELOAD=1)
 ```
 
-The preload wraps that one method: a `video` whose `DocumentAttributeVideo`
+The preload wraps the method: a `video` whose `DocumentAttributeVideo`
 has `roundMessage: true` becomes `video_note`. The package itself is not
 modified, so this works from a checkout and from an npm install alike.
 
@@ -229,8 +229,8 @@ modified, so this works from a checkout and from an npm install alike.
 
 ## 8. Limits
 
-- **Download time.** The owner downloads inside one IPC call, capped at 28 s.
-  Voices and video notes are far below that. A large video may time out.
+- **Download time.** A large video downloads as a job, see
+  [files.md §7](files.md#7-long-transfers). The call waits for it.
 - **Recognition blocks the server between phrases.** brfly decodes each phrase
   (≤ 20 s of speech) synchronously in the server's event loop. While a long
   file is being transcribed, other MCP and HTTP requests can wait ~1–2 s per

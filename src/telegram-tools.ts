@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -11,6 +12,7 @@ import {
   mapPathArgs,
 } from "./file-args.ts";
 import { type FileLinks, LINK_TTL_MS, UPLOAD_REF, UPLOAD_TTL_MS } from "./file-links.ts";
+import { runJob } from "./owner-jobs.ts";
 import { ACCOUNT_ENV, type Config } from "./utils/config.ts";
 import { packageDistDir, socketPath } from "./utils/paths.ts";
 
@@ -50,8 +52,6 @@ const SAVE_KEYS: Record<string, string> = {
   "telegram-get-profile-photo": "savePath",
 };
 
-const FILE_CALL_TIMEOUT_MS = 10 * 60_000;
-
 export interface TelegramToolsResult {
   /** How many Telegram tools were registered. */
   count: number;
@@ -90,10 +90,7 @@ export async function registerTelegramTools(params: {
     (accounts.length === 1 ? accounts[0] : undefined);
 
   const { IpcClient } = (await import(packageModule(config, "client.js"))) as {
-    IpcClient: new (opts?: {
-      connectFn?: typeof connect;
-      callTimeoutMs?: number;
-    }) => IpcClientLike;
+    IpcClient: new (opts?: { connectFn?: typeof connect }) => IpcClientLike;
   };
   const { registerTools } = (await import(packageModule(config, "tools/index.js"))) as {
     registerTools: (server: McpServer, telegram: unknown) => void;
@@ -110,12 +107,8 @@ export async function registerTelegramTools(params: {
   // closes, so a restarted owner is picked up without restarting us.
   const clients = new Map<string, IpcClientLike>();
 
-  const ipcFor = async (
-    account: string,
-    callTimeoutMs?: number,
-  ): Promise<IpcClientLike> => {
-    const key = callTimeoutMs ? `${account}:files` : account;
-    const existing = clients.get(key);
+  const ipcFor = async (account: string): Promise<IpcClientLike> => {
+    const existing = clients.get(account);
     if (existing) return existing;
 
     const socket = socketPath(config, account);
@@ -124,16 +117,25 @@ export async function registerTelegramTools(params: {
     // one process can speak for all of them.
     const candidate = new IpcClient({
       connectFn: (() => connect(socket)) as unknown as typeof connect,
-      callTimeoutMs,
     });
     if (!(await candidate.connect())) {
       throw new Error(
         `cannot reach the owner of "${account}" at ${socket} — start it with \`tlgrm serve\``,
       );
     }
-    candidate.setOnDisconnect(() => clients.delete(key));
-    clients.set(key, candidate);
+    candidate.setOnDisconnect(() => clients.delete(account));
+    clients.set(account, candidate);
     return candidate;
+  };
+
+  const callOwner = async (
+    account: string,
+    tool: string,
+    args: Record<string, unknown>,
+  ): Promise<unknown> => {
+    const ipc = await ipcFor(account);
+    if (!hasPathArgs(args)) return ipc.call(tool, args);
+    return runJob({ id: randomUUID(), args, call: (next) => ipc.call(tool, next) });
   };
 
   const resolveAccount = (named: unknown): string => {
@@ -198,16 +200,15 @@ export async function registerTelegramTools(params: {
             assertOutsideSessions(path, config.sessionBase);
             return path;
           });
-          return (await ipcFor(target)).call(name, rest);
+          return callOwner(target, name, rest);
         }
 
         const saveKey = SAVE_KEYS[name];
         if (saveKey) {
-          const ipc = await ipcFor(target, FILE_CALL_TIMEOUT_MS);
           return downloadByLink({
             files,
             stem: String(rest.messageId ?? `${rest.entityId}-photo`),
-            save: (path) => ipc.call(name, { ...rest, [saveKey]: path }),
+            save: (path) => callOwner(target, name, { ...rest, [saveKey]: path }),
           });
         }
 
@@ -219,8 +220,7 @@ export async function registerTelegramTools(params: {
           }
           return files.links.resolveUpload(ref);
         });
-        const timeout = hasPathArgs(rest) ? FILE_CALL_TIMEOUT_MS : undefined;
-        return (await ipcFor(target, timeout)).call(name, withFiles);
+        return callOwner(target, name, withFiles);
       },
     });
     if (files && SAVE_KEYS[name]) {
@@ -235,8 +235,7 @@ export async function registerTelegramTools(params: {
     server,
     accountArg,
     resolveAccount,
-    call: async (account, tool, args) =>
-      textOf(await (await ipcFor(account)).call(tool, args)),
+    call: async (account, tool, args) => textOf(await callOwner(account, tool, args)),
   });
 
   if (files) registerUploadLink(server, files);

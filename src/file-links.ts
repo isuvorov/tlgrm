@@ -148,6 +148,8 @@ export class FileLinks {
         `no uploaded file "${ref}": it expired, or nothing was sent to its upload link`,
       );
     }
+    entry.expiresAt = Date.now() + this.uploadTtlMs;
+    this.expire(entry, () => this.uploads.delete(ref));
     return entry.file;
   }
 

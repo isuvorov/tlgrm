@@ -1,21 +1,9 @@
-/**
- * Preloaded into every owner we spawn (`node --import <this> <package cli> serve`).
- *
- * The supervised package labels media in `extractMediaInfo()`, and it calls a
- * video note — a round video message — plain `video`: the `roundMessage` flag on
- * `DocumentAttributeVideo` is read nowhere. Every message listing goes through
- * that one method, so patching it here gives `[video_note]` in
- * `telegram-read-messages`, search results and the rest without forking the
- * package.
- *
- * Runs in the owner, not in this tool: that is the only process holding the
- * GramJS objects. Same deliberate coupling to a private surface as
- * `telegram-tools.ts` — if the method is renamed, the patch logs and does
- * nothing, and the owner keeps working with the old label.
- */
 import { realpathSync } from "node:fs";
+import { findPackageJSON } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { downloadMediaToFile } from "./owner-download.ts";
+import { withJobs } from "./owner-jobs.ts";
 
 /** Label the package's media info gets for a round video message. */
 export const VIDEO_NOTE_TYPE = "video_note";
@@ -56,32 +44,65 @@ export function withVideoNotes(original: Extract): Extract {
   };
 }
 
-async function patchOwner(): Promise<void> {
-  // argv[1] is the package CLI the owner was started with; its dist/ holds the
-  // class the CLI is about to import — the same file URL, so the same module.
-  const cli = process.argv[1];
-  if (!cli) return;
-  const file = join(dirname(realpathSync(cli)), "telegram-client.js");
-  const { TelegramService } = (await import(pathToFileURL(file).href)) as {
-    TelegramService?: { prototype: { extractMediaInfo?: Extract } };
+type RegisterTool = (
+  this: unknown,
+  name: string,
+  config: unknown,
+  handler: (args: Record<string, unknown>, extra?: unknown) => unknown,
+) => unknown;
+
+interface ServiceClass {
+  prototype: { extractMediaInfo?: Extract; downloadMedia?: unknown };
+}
+
+async function patchJobs(packageFile: string): Promise<void> {
+  const sdk = findPackageJSON("@modelcontextprotocol/sdk", pathToFileURL(packageFile));
+  if (!sdk) throw new Error("MCP SDK of the package not found");
+  const file = join(dirname(sdk), "dist", "esm", "server", "mcp.js");
+  const { McpServer } = (await import(pathToFileURL(file).href)) as {
+    McpServer: { prototype: { registerTool: RegisterTool } };
+  };
+  const registerTool = McpServer.prototype.registerTool;
+  McpServer.prototype.registerTool = function (name, config, handler) {
+    return registerTool.call(this, name, config, withJobs(handler));
+  };
+}
+
+async function patchService(packageFile: string): Promise<void> {
+  const { TelegramService } = (await import(pathToFileURL(packageFile).href)) as {
+    TelegramService?: ServiceClass;
   };
   const proto = TelegramService?.prototype;
-  if (typeof proto?.extractMediaInfo !== "function") {
+  if (typeof proto?.extractMediaInfo === "function") {
+    proto.extractMediaInfo = withVideoNotes(proto.extractMediaInfo);
+  } else {
     console.error(
       "[tlgrm] extractMediaInfo not found — video notes stay labelled `video`",
     );
-    return;
   }
-  proto.extractMediaInfo = withVideoNotes(proto.extractMediaInfo);
+  if (typeof proto?.downloadMedia === "function") {
+    proto.downloadMedia = downloadMediaToFile;
+  } else {
+    console.error("[tlgrm] downloadMedia not found — big files are held in memory");
+  }
 }
 
-// Only when preloaded into an owner; importing this module (tests) patches nothing.
-if (process.env.TLGRM_OWNER_PRELOAD === "1") {
-  await patchOwner().catch((error: unknown) => {
-    console.error(
-      `[tlgrm] owner preload failed — video notes stay labelled \`video\`: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  });
+async function patchOwner(): Promise<void> {
+  const cli = process.argv[1];
+  if (!cli) return;
+  const packageFile = realpathSync(
+    join(dirname(realpathSync(cli)), "telegram-client.js"),
+  );
+  const patches = {
+    "transfers stay limited to 28 seconds": patchJobs,
+    "video notes stay labelled `video`": patchService,
+  };
+  for (const [loss, patch] of Object.entries(patches)) {
+    await patch(packageFile).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error(`[tlgrm] owner preload failed — ${loss}: ${reason}`);
+    });
+  }
 }
+
+if (process.env.TLGRM_OWNER_PRELOAD === "1") await patchOwner();
