@@ -1,3 +1,10 @@
+# [0.4.0](https://github.com/isuvorov/tlgrm/compare/v0.3.0...v0.4.0) (2026-12-09)
+
+
+### Features
+
+* **files:** run transfers as jobs in the owner, past the 28-second call limit ([b52f26e](https://github.com/isuvorov/tlgrm/commit/b52f26ea79c90396c39abbb8ced5eb07c9b34901))
+
 # [0.3.0](https://github.com/isuvorov/tlgrm/compare/v0.2.0...v0.3.0) (2026-12-09)
 
 
