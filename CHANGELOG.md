@@ -1,3 +1,10 @@
+# [0.3.0](https://github.com/isuvorov/tlgrm/compare/v0.2.0...v0.3.0) (2026-12-09)
+
+
+### Features
+
+* **mcp:** move files over HTTP through one-time links instead of server paths ([458fe9e](https://github.com/isuvorov/tlgrm/commit/458fe9e06a5f5d56826b455cf11cc709cc2c02d7))
+
 # [0.2.0](https://github.com/isuvorov/tlgrm/compare/v0.1.0...v0.2.0) (2026-12-09)
 
 
