@@ -112,11 +112,12 @@ const open = async (port: number, files = {}) => {
 const linkIn = (text: string) => text.match(/https?:\/\/[^\s"]+/)?.[0] ?? "";
 
 const main = await open(7870);
-const strict = await open(7880, { linkTtlMs: 80, maxBytes: 1000 });
+const brief = await open(7880, { linkTtlMs: 80 });
+const limited = await open(7900, { maxBytes: 1000 });
 const expiring = await open(7890, { uploadTtlMs: 80 });
 
 after(() => {
-  for (const { server } of [main, strict, expiring]) {
+  for (const { server } of [main, brief, limited, expiring]) {
     server.closeAllConnections();
     server.close();
   }
@@ -170,7 +171,7 @@ describe("download links", () => {
   });
 
   test("expire", async () => {
-    const { text } = await strict.call("telegram-download-media", media);
+    const { text } = await brief.call("telegram-download-media", media);
     const path = String(calls.at(-1)?.args.downloadPath);
     await new Promise((done) => setTimeout(done, 150));
     assert.equal((await fetch(linkIn(text))).status, 404);
@@ -253,9 +254,9 @@ describe("uploads", () => {
   });
 
   test("respect the size limit, declared or streamed", async () => {
-    const { response } = await strict.upload("big.bin", Buffer.alloc(1001));
+    const { response } = await limited.upload("big.bin", Buffer.alloc(1001));
     assert.equal(response.status, 413);
-    const { text } = await strict.call("telegram-create-upload-link", { fileName: "b" });
+    const { text } = await limited.call("telegram-create-upload-link", { fileName: "b" });
     const status = await new Promise<number | undefined>((done) => {
       const req = request(linkIn(text), { method: "PUT" }, (res) => done(res.statusCode));
       req.on("error", () => done(undefined));
