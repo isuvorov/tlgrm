@@ -125,4 +125,24 @@ describe("telegram tool registry", () => {
     assert.equal(telegram, undefined);
     assert.equal(names.length, 6);
   });
+
+  test("telegram-transcribe-media runs here, with its own parameters", async () => {
+    const { server } = await createMcpServer({ config: twoAccounts });
+    const tool = (server as unknown as Registry)._registeredTools[
+      "telegram-transcribe-media"
+    ];
+    assert.ok(tool);
+    const shape = tool.inputSchema?.shape ?? {};
+    for (const key of ["account", "chatId", "messageId", "srt"]) {
+      assert.ok(key in shape, `no ${key} argument`);
+    }
+    // Errors come back as a tool result with a sentence, not a throw.
+    const result = (await tool.handler({
+      account: "nobody",
+      chatId: "c",
+      messageId: 1,
+    })) as { isError?: boolean; content: { text: string }[] };
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]?.text ?? "", /^Error: unknown account "nobody"/);
+  });
 });

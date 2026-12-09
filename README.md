@@ -124,9 +124,9 @@ The header form keeps the token out of the URL, out of shell history and out of
 every log that records paths — `maskSecrets()` has to redact `/mcp/auth/<token>`
 precisely because the path form leaks it otherwise.
 
-That is 174 tools: 168 from the supervised package plus six of our own
+That is 175 tools: 168 from the supervised package plus seven of our own
 (`telegram-daemons-status`, `-doctor`, `-orphans`, `telegram-daemon-start`,
-`-stop`, `-logs`).
+`-stop`, `-logs`, and `telegram-transcribe-media`).
 
 **Choosing the account.** Every proxied Telegram tool takes an extra optional
 `account` argument, and the handler routes the call to that owner's socket:
@@ -143,6 +143,27 @@ a default if you would rather not repeat it.
 The package's own tools carry no account dimension, which is why it needs one
 server entry per account. We replace their handlers anyway, so adding the
 parameter is the same edit — one entry covers every account.
+
+**Voice and video to text.** `telegram-transcribe-media` turns a voice message,
+video note, audio or video into text on the host running `tlgrm`, so an agent
+on another machine gets the text in one call and the file never reaches it:
+
+```jsonc
+{ "name": "telegram-transcribe-media",
+  "arguments": { "account": "work", "chatId": "-1001170916967", "messageId": 223508 } }
+// "srt": true → SRT subtitles with timestamps instead of plain text
+```
+
+Recognition is local and offline: GigaAM v4 (Russian + English) through the
+[`brfly`](https://www.npmjs.com/package/brfly) library, a regular dependency,
+with nothing installed globally. The text is cached per message, so a repeated
+call is instant, and no Premium is needed. The host needs `ffmpeg` and ~250 MB
+for the model, which is downloaded on the first call or pulled ahead of time
+with `npx brfly pull gigaam`. Round video messages show up as `[video_note]` in
+`telegram-read-messages`.
+
+**→ [docs/transcription.md](docs/transcription.md)**: how a call runs, model
+storage and loading, cache, errors, limits and a `curl` check.
 
 ### Using the package directly instead
 

@@ -2,6 +2,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as zm from "zod/mini";
+import { transcribeMedia } from "./api/transcribe-media.ts";
 import { PACKAGE_NAME } from "./constants.ts";
 import { ACCOUNT_ENV, type Config } from "./utils/config.ts";
 import { packageDistDir, socketPath } from "./utils/paths.ts";
@@ -168,5 +169,94 @@ export async function registerTelegramTools(params: {
     count += 1;
   }
 
+  // Registered after the loop on purpose: it runs here, on the owner's host,
+  // and only uses the owner for the download.
+  registerTranscribeMedia({
+    server,
+    accountArg,
+    resolveAccount,
+    call: async (account, tool, args) =>
+      textOf(await (await ipcFor(account)).call(tool, args)),
+  });
+
   return { count, accounts, defaultAccount };
+}
+
+/** Text of a tool result coming back over IPC, `Error: …` included. */
+function textOf(result: unknown): string {
+  const content = (result as { content?: { type: string; text?: string }[] } | undefined)
+    ?.content;
+  return (content ?? [])
+    .filter((part) => part.type === "text")
+    .map((part) => part.text ?? "")
+    .join("\n");
+}
+
+export const TRANSCRIBE_MEDIA_TOOL = "telegram-transcribe-media";
+
+/**
+ * `telegram-transcribe-media`: a voice, video note, audio or video message →
+ * text, transcribed by brfly on this host. The media never reaches the caller,
+ * and a repeated call returns the cached text.
+ */
+function registerTranscribeMedia(params: {
+  server: McpServer;
+  accountArg: zm.ZodMiniOptional<zm.ZodMiniString>;
+  resolveAccount: (named: unknown) => string;
+  call: (account: string, tool: string, args: Record<string, unknown>) => Promise<string>;
+}): void {
+  const { server, accountArg, resolveAccount, call } = params;
+  const fail = (text: string) => ({
+    content: [{ type: "text" as const, text: `Error: ${text}` }],
+    isError: true,
+  });
+
+  server.registerTool(
+    TRANSCRIBE_MEDIA_TOOL,
+    {
+      description:
+        "Transcribe a voice message, video note, audio or video to text on the Telegram host (GigaAM via brfly; Russian + English). " +
+        "Returns the text only — the file never leaves the host. Results are cached per message. No Premium needed.",
+      inputSchema: zm.object({
+        account: accountArg,
+        chatId: zm.string().register(zm.globalRegistry, {
+          description: "Chat ID or username",
+        }),
+        messageId: zm.number().register(zm.globalRegistry, {
+          description: "ID of the message holding the voice, video note, audio or video",
+        }),
+        srt: zm.optional(
+          zm.boolean().register(zm.globalRegistry, {
+            description: "Return SRT subtitles with timestamps instead of plain text",
+          }),
+        ),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args: {
+      account?: string;
+      chatId: string;
+      messageId: number;
+      srt?: boolean;
+    }) => {
+      try {
+        const account = resolveAccount(args.account);
+        const result = await transcribeMedia({
+          account,
+          chatId: args.chatId,
+          messageId: args.messageId,
+          srt: args.srt,
+          call: (tool, toolArgs) => call(account, tool, toolArgs),
+        });
+        return {
+          content: [
+            { type: "text" as const, text: result.text || "(no speech recognized)" },
+          ],
+        };
+      } catch (error) {
+        // The message only, never a stack trace.
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  );
 }
