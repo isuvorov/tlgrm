@@ -1,3 +1,11 @@
+# [0.2.0](https://github.com/isuvorov/tlgrm/compare/v0.1.0...v0.2.0) (2026-12-09)
+
+
+### Features
+
+* **mcp:** add telegram-transcribe-media, turning voices, video notes and videos into cached text with brfly on the owner's host ([85eabbf](https://github.com/isuvorov/tlgrm/commit/85eabbf010b6edc49683c8ca11dba3e3dfede286))
+* **mcp:** label round video messages [video_note] instead of [video] through a preload in every owner ([4dc30b4](https://github.com/isuvorov/tlgrm/commit/4dc30b43b3be19865aca7c2c5eb70874d57ed5b0))
+
 # [0.1.0](https://github.com/isuvorov/tlgrm/compare/v0.0.2...v0.1.0) (2026-10-07)
 
 
