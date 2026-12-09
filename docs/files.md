@@ -71,8 +71,13 @@ proxy does not pass them, set `publicUrl` (`TLGRM_PUBLIC_URL`). The proxy must
 route `/files/` to this server and allow bodies and transfer times large enough
 for your files.
 
-Calls that move a file wait for Telegram up to 10 minutes instead of 30 seconds.
+## 7. Limit: 28 seconds per Telegram transfer
 
-## 7. Check
+`@overpod/mcp-telegram` stops any tool call after 28 seconds, so the practical size
+is what Telegram moves in that time. Measured on one server: 50 MB took 22 seconds
+to send and 18 to fetch, 100 MB failed with `Tool call timed out after 28000ms`.
+The transfer between the agent and this server is not limited by it.
+
+## 8. Check
 
 `tests/file-links.test.ts` runs the whole path against a fake owner.
