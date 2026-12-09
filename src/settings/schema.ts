@@ -8,6 +8,7 @@ const ownEnv = {
   port: `${ENV_PREFIX}_PORT`,
   host: `${ENV_PREFIX}_HOST`,
   token: `${ENV_PREFIX}_TOKEN`,
+  publicUrl: `${ENV_PREFIX}_PUBLIC_URL`,
   account: `${ENV_PREFIX}_ACCOUNT`,
   accounts: `${ENV_PREFIX}_ACCOUNTS`,
   mcpConfigs: `${ENV_PREFIX}_MCP_CONFIGS`,
@@ -39,6 +40,12 @@ export const userConfigSchema = z
       .optional()
       .describe(
         `Bearer token for the HTTP API and MCP (${ownEnv.token}). Generated per run when unset`,
+      ),
+    publicUrl: z
+      .url({ protocol: /^https?$/ })
+      .optional()
+      .describe(
+        `Address file links are built from (${ownEnv.publicUrl}). Default: the address the MCP request came to`,
       ),
     account: z
       .string()
@@ -154,6 +161,7 @@ export function toEnvironment(
   add(ownEnv.port, config.port);
   add(ownEnv.host, config.host);
   add(ownEnv.token, config.token);
+  add(ownEnv.publicUrl, config.publicUrl);
   add(ownEnv.account, config.account);
   add(ownEnv.accounts, config.accounts?.join(" "));
   add(ownEnv.mcpConfigs, config.mcpConfigs?.join(":"));
@@ -185,6 +193,8 @@ export function fromEnvironment(env: Record<string, string | undefined>): UserCo
   if (host) config.host = host;
   const token = get(ownEnv.token);
   if (token) config.token = token;
+  const publicUrl = get(ownEnv.publicUrl);
+  if (publicUrl) config.publicUrl = publicUrl;
   const account = get(ownEnv.account);
   if (account) config.account = account;
   const accounts = get(ownEnv.accounts);

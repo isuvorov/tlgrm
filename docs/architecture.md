@@ -196,6 +196,8 @@ lists and `reapStaleOwner()` clears — but only once the socket says `dead`.
 | IPC socket | `<base>/<account>/daemon.sock` | file `0600` | No authentication whatsoever. Reaching the socket = all Telegram tools |
 | API id / hash | `.env` | gitignored; passed only to owners | Clients get none, by design |
 | HTTP surface | `127.0.0.1:7717` | bearer token, `timingSafeEqual` | `/`, `/favicon.ico`, `/health`, `/__up/*`, `/api`, `/auth` are open; they leak only route names |
+| File links | `/files/<secret>` | 256-bit one-time secret, 3 minutes | No bearer token needed; see [files.md](files.md) |
+| Server disk | host of the owners | over HTTP file arguments take only `upload:<id>` | Over stdio paths work, the session folder is refused |
 | Browser session | cookie | `HttpOnly; SameSite=Strict` | Strict is what closes CSRF on `POST /start` and `/stop` |
 
 ### Done right, keep it that way

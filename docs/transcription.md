@@ -27,11 +27,11 @@ It returns plain text. If no speech is recognized, it returns
 `(no speech recognized)`. A failure comes back as a single `Error: …` line (see
 [§6](#6-errors)).
 
-It does **not** replace these two tools, and they are unchanged:
+It does **not** replace these two tools:
 
 | Tool | Why it is not enough |
 |---|---|
-| `telegram-download-media` | Writes the file on the `tlgrm` host. An agent on another machine gets a path that does not exist on its side. |
+| `telegram-download-media` | Gives the file, not the text: over HTTP a [one-time link](files.md), over stdio a path. |
 | `telegram-transcribe-audio` | Telegram's own transcription. Needs Premium: `403: PREMIUM_ACCOUNT_REQUIRED`. |
 
 ---

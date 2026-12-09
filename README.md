@@ -126,7 +126,8 @@ precisely because the path form leaks it otherwise.
 
 That is 175 tools: 168 from the supervised package plus seven of our own
 (`telegram-daemons-status`, `-doctor`, `-orphans`, `telegram-daemon-start`,
-`-stop`, `-logs`, and `telegram-transcribe-media`).
+`-stop`, `-logs`, and `telegram-transcribe-media`). Over HTTP there is one more,
+`telegram-create-upload-link`.
 
 **Choosing the account.** Every proxied Telegram tool takes an extra optional
 `account` argument, and the handler routes the call to that owner's socket:
@@ -143,6 +144,11 @@ a default if you would rather not repeat it.
 The package's own tools carry no account dimension, which is why it needs one
 server entry per account. We replace their handlers anyway, so adding the
 parameter is the same edit — one entry covers every account.
+
+**Files.** Over HTTP no tool takes or returns a path of the server's disk.
+`telegram-download-media` returns a one-time link valid for 3 minutes, and
+`telegram-create-upload-link` returns one to send a file to. Details —
+[docs/files.md](docs/files.md).
 
 **Voice and video to text.** `telegram-transcribe-media` turns a voice message,
 video note, audio or video into text on the host running `tlgrm`, so an agent
@@ -245,6 +251,7 @@ The `$schema` line gives editors completion and inline docs for every setting. J
 | `TLGRM_MCP_CONFIGS` | Colon-separated MCP configs for `doctor` to inspect | common paths |
 | `TLGRM_PORT` / `TLGRM_HOST` | Where the HTTP + MCP surface binds | `127.0.0.1:7717` |
 | `TLGRM_TOKEN` | Bearer token for that surface | generated per run |
+| `TLGRM_PUBLIC_URL` | Address file links are built from | address of the MCP request |
 | `TLGRM_LOG_DIR` | Where owner logs are written | `~/.local/share/tlgrm/logs` |
 
 Accounts are **discovered**: every subdirectory of the session base holding a `session` file counts. Set `TLGRM_ACCOUNTS` (or `accounts`) to override.
@@ -287,6 +294,8 @@ So a live owner is whoever **actually accepts connections on the socket**, never
 | `src/api.ts` | Public API — re-exports every operation and type |
 | `src/cli.ts` | CLI (`tlgrm`) |
 | `src/mcp.ts` | MCP server (stdio) |
+| `src/file-links.ts` | One-time links that carry files over HTTP |
+| `src/file-args.ts` | Which tool arguments are files, and what they may hold |
 | `src/api/serve.ts` | Foreground owners, one child per account |
 | `src/api/probe-owner.ts` | Who owns the connection |
 | `src/api/get-status.ts` | Per-account verdict and advice |

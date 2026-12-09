@@ -22,6 +22,11 @@
       "type": "string",
       "minLength": 1
     },
+    "publicUrl": {
+      "description": "Address file links are built from (TLGRM_PUBLIC_URL). Default: the address the MCP request came to",
+      "type": "string",
+      "format": "uri"
+    },
     "account": {
       "description": "Account an MCP call defaults to (TLGRM_ACCOUNT). Only needed with several",
       "type": "string",

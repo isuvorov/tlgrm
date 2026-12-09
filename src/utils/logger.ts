@@ -99,7 +99,8 @@ export function colorMethod(method: string): string {
 export function maskSecrets(text: string): string {
   return text
     .replace(/([?&](?:token|authtoken|api_?key)=)[^&\s]+/gi, "$1…")
-    .replace(/(\/auth\/)[^/\s?]+/gi, "$1…");
+    .replace(/(\/auth\/)[^/\s?]+/gi, "$1…")
+    .replace(/(\/files\/)[^/\s?]+/gi, "$1…");
 }
 
 // ── Request log box ─────────────────────────────────────────────

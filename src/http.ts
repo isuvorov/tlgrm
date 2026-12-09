@@ -12,6 +12,7 @@ import { startDaemon } from "./api/start-daemon.ts";
 import { stopDaemon } from "./api/stop-daemon.ts";
 import { tailLogs } from "./api/tail-logs.ts";
 import { BIN_NAME, DEFAULT_HOST, DEFAULT_PORT, VERSION } from "./constants.ts";
+import { FILES_PREFIX, FileLinks, type FileLinksOptions } from "./file-links.ts";
 import { createMcpServer } from "./mcp-server.ts";
 import {
   authCookieHeader,
@@ -19,6 +20,7 @@ import {
   generateToken,
   HOST_ENV,
   PORT_ENV,
+  PUBLIC_URL_ENV,
   TOKEN_ENV,
   tokenMatches,
 } from "./utils/auth.ts";
@@ -42,6 +44,7 @@ export interface HttpOptions {
   host?: string;
   token?: string;
   config?: Config;
+  files?: FileLinksOptions;
 }
 
 type Handler = (params: {
@@ -112,6 +115,7 @@ function index() {
       "POST /start?account=": "start a detached owner",
       "POST /stop?account=": "stop an owner",
       "GET /mcp/auth/{token}": "MCP over HTTP",
+      "GET|PUT /files/{link}": "one-time file link issued by an MCP tool",
     },
   };
 }
@@ -171,8 +175,9 @@ async function handleMcp(params: {
   config: Config;
   started: number;
   url: URL;
+  links: FileLinks;
 }): Promise<void> {
-  const { req, res, config, started, url } = params;
+  const { req, res, config, started, url, links } = params;
 
   const method = req.method ?? "?";
   let extra: LogExtra = {};
@@ -201,7 +206,10 @@ async function handleMcp(params: {
     return logLine(400, errorMessage(error));
   }
 
-  const { server } = await createMcpServer({ config });
+  const { server } = await createMcpServer({
+    config,
+    files: { links, origin: publicOrigin(req) },
+  });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
 
   // The transport closes on response end; closing the server with it keeps the
@@ -227,11 +235,26 @@ async function handleMcp(params: {
   }
 }
 
+const TRANSFER_TIMEOUT_MS = 30 * 60_000;
+
+export function publicOrigin(req: IncomingMessage): string {
+  const configured = process.env[PUBLIC_URL_ENV];
+  if (configured) return configured.replace(/\/+$/, "");
+  const forwarded = String(req.headers["x-forwarded-proto"] ?? "")
+    .split(",")[0]
+    ?.trim();
+  const protocol = forwarded === "https" ? "https" : "http";
+  const address = `${protocol}://${req.headers.host ?? "localhost"}`;
+  return URL.canParse(address) ? new URL(address).origin : `${protocol}://localhost`;
+}
+
 export function createHttpServer(options: HttpOptions = {}): Server {
   const config = options.config ?? loadConfig();
   const token = options.token;
 
-  return createServer(async (req, res) => {
+  const links = new FileLinks(options.files);
+
+  const server = createServer(async (req, res) => {
     const started = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
     const method = req.method ?? "?";
@@ -338,6 +361,10 @@ export function createHttpServer(options: HttpOptions = {}): Server {
       return log(303);
     }
 
+    if (url.pathname.startsWith(FILES_PREFIX)) {
+      return log(await links.handle(req, res, url.pathname));
+    }
+
     const auth = checkAuth({
       authorization: req.headers.authorization,
       cookie: req.headers.cookie,
@@ -349,7 +376,7 @@ export function createHttpServer(options: HttpOptions = {}): Server {
     }
 
     if (url.pathname === "/mcp" || url.pathname.startsWith("/mcp/auth/")) {
-      return handleMcp({ req, res, config, started, url });
+      return handleMcp({ req, res, config, started, url, links });
     }
 
     const route = ROUTES[url.pathname];
@@ -367,6 +394,9 @@ export function createHttpServer(options: HttpOptions = {}): Server {
       return send(400, { error: errorMessage(error) });
     }
   });
+  server.requestTimeout = TRANSFER_TIMEOUT_MS;
+  server.on("close", () => void links.close());
+  return server;
 }
 
 /**

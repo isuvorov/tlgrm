@@ -4,6 +4,7 @@ import { BIN_NAME, ENV_PREFIX } from "../constants.ts";
 export const TOKEN_ENV = `${ENV_PREFIX}_TOKEN`;
 export const PORT_ENV = `${ENV_PREFIX}_PORT`;
 export const HOST_ENV = `${ENV_PREFIX}_HOST`;
+export const PUBLIC_URL_ENV = `${ENV_PREFIX}_PUBLIC_URL`;
 
 /** A fresh bearer token, printed on startup when none was configured. */
 export function generateToken(): string {

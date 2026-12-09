@@ -7,7 +7,7 @@ import { startDaemon } from "./api/start-daemon.ts";
 import { stopDaemon } from "./api/stop-daemon.ts";
 import { tailLogs } from "./api/tail-logs.ts";
 import { BIN_NAME, VERSION } from "./constants.ts";
-import { registerTelegramTools } from "./telegram-tools.ts";
+import { type FileTransfer, registerTelegramTools } from "./telegram-tools.ts";
 import { type Config, loadConfig } from "./utils/config.ts";
 
 /**
@@ -27,6 +27,7 @@ export interface CreateMcpServerOptions {
   account?: string;
   /** Register supervision tools only, skipping the Telegram ones. */
   supervisionOnly?: boolean;
+  files?: FileTransfer;
 }
 
 export async function createMcpServer(options: CreateMcpServerOptions = {}) {
@@ -115,6 +116,7 @@ export async function createMcpServer(options: CreateMcpServerOptions = {}) {
     server,
     config,
     defaultAccount: options.account,
+    files: options.files,
   });
   return { server, telegram };
 }
