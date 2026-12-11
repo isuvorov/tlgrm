@@ -1,3 +1,10 @@
+## [0.5.1](https://github.com/isuvorov/tlgrm/compare/v0.5.0...v0.5.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **release:** publish the chat export that 0.5.0 left out of npm ([0587c23](https://github.com/isuvorov/tlgrm/commit/0587c23830ca9683cf450375b4f9d7ac6e14c94d))
+
 # [0.5.0](https://github.com/isuvorov/tlgrm/compare/v0.4.0...v0.5.0) (2026-12-11)
 
 
