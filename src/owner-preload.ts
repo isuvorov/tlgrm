@@ -2,7 +2,13 @@ import { realpathSync } from "node:fs";
 import { findPackageJSON } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { EXPORT_TOOL } from "./export-format.ts";
 import { downloadMediaToFile } from "./owner-download.ts";
+import {
+  type ExportRequest,
+  exportHistory,
+  type HistoryService,
+} from "./owner-export.ts";
 import { withJobs } from "./owner-jobs.ts";
 
 /** Label the package's media info gets for a round video message. */
@@ -55,16 +61,49 @@ interface ServiceClass {
   prototype: { extractMediaInfo?: Extract; downloadMedia?: unknown };
 }
 
-async function patchJobs(packageFile: string): Promise<void> {
+async function ownerServer(
+  packageFile: string,
+): Promise<{ prototype: { registerTool: RegisterTool } }> {
   const sdk = findPackageJSON("@modelcontextprotocol/sdk", pathToFileURL(packageFile));
   if (!sdk) throw new Error("MCP SDK of the package not found");
   const file = join(dirname(sdk), "dist", "esm", "server", "mcp.js");
-  const { McpServer } = (await import(pathToFileURL(file).href)) as {
-    McpServer: { prototype: { registerTool: RegisterTool } };
-  };
-  const registerTool = McpServer.prototype.registerTool;
-  McpServer.prototype.registerTool = function (name, config, handler) {
+  const { McpServer } = await import(pathToFileURL(file).href);
+  return McpServer;
+}
+
+async function patchJobs(packageFile: string): Promise<void> {
+  const { prototype } = await ownerServer(packageFile);
+  const registerTool = prototype.registerTool;
+  prototype.registerTool = function (name, config, handler) {
     return registerTool.call(this, name, config, withJobs(handler));
+  };
+}
+
+const EXPORT_NEIGHBOUR = "telegram-read-messages";
+
+async function patchExport(packageFile: string): Promise<void> {
+  const { TelegramService } = (await import(pathToFileURL(packageFile).href)) as {
+    TelegramService?: { prototype: { loadSession?: () => Promise<boolean> } };
+  };
+  const proto = TelegramService?.prototype;
+  const loadSession = proto?.loadSession;
+  if (!proto || !loadSession) throw new Error("loadSession not found");
+  let service: HistoryService | undefined;
+  proto.loadSession = function (this: unknown) {
+    service = this as HistoryService;
+    return loadSession.call(this);
+  };
+
+  const { prototype } = await ownerServer(packageFile);
+  const registerTool = prototype.registerTool;
+  prototype.registerTool = function (name, config, handler) {
+    if (name === EXPORT_NEIGHBOUR) {
+      registerTool.call(this, EXPORT_TOOL, { description: "Chat history" }, (args) => {
+        if (!service) throw new Error("the Telegram connection is still starting");
+        return exportHistory(service, args as unknown as ExportRequest);
+      });
+    }
+    return registerTool.call(this, name, config, handler);
   };
 }
 
@@ -96,6 +135,7 @@ async function patchOwner(): Promise<void> {
   const patches = {
     "transfers stay limited to 28 seconds": patchJobs,
     "video notes stay labelled `video`": patchService,
+    "chat export is unavailable": patchExport,
   };
   for (const [loss, patch] of Object.entries(patches)) {
     await patch(packageFile).catch((error: unknown) => {

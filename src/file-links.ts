@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { BIN_NAME } from "./constants.ts";
-import { sniffMedia } from "./utils/sniff.ts";
+import { type MediaType, sniffMedia } from "./utils/sniff.ts";
 
 export const FILES_PREFIX = "/files/";
 export const UPLOAD_REF = "upload:";
@@ -82,6 +82,7 @@ export class FileLinks {
   async offerDownload(
     stem: string,
     fill: (file: string) => Promise<void>,
+    type?: MediaType,
   ): Promise<DownloadLink | undefined> {
     const dir = await this.createDir();
     const file = join(dir, "media");
@@ -95,7 +96,7 @@ export class FileLinks {
         await rm(dir, { recursive: true, force: true });
         return undefined;
       }
-      const { mimeType, ext } = sniffMedia(await readHead(file));
+      const { mimeType, ext } = type ?? sniffMedia(await readHead(file));
       const name = safeFileName(`${stem}${ext}`);
       const token = secret();
       const key = hash(token);

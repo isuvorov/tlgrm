@@ -17,6 +17,12 @@ export {
 } from "./api/daemon.ts";
 export type { DoctorReport, Finding, Severity } from "./api/doctor.ts";
 export { doctor } from "./api/doctor.ts";
+export type {
+  ExportChatOptions,
+  ExportChatResult,
+  ExportProgress,
+} from "./api/export-chat.ts";
+export { exportChat } from "./api/export-chat.ts";
 export type { AccountHealth, AccountStatus } from "./api/get-status.ts";
 export { getStatus, listStatuses } from "./api/get-status.ts";
 export type { OrphanInfo, OrphansReport } from "./api/list-orphans.ts";
@@ -36,6 +42,7 @@ export { stopDaemon } from "./api/stop-daemon.ts";
 export type { LogTail } from "./api/tail-logs.ts";
 export { tailLogs } from "./api/tail-logs.ts";
 export { BIN_NAME, PACKAGE_NAME, VERSION } from "./constants.ts";
+export type { ExportedMessage } from "./export-format.ts";
 export type { Config } from "./utils/config.ts";
 export {
   discoverAccounts,

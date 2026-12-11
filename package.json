@@ -116,7 +116,8 @@
   },
   "packageManager": "pnpm@10.33.0",
   "os": [
-    "darwin"
+    "darwin",
+    "linux"
   ],
   "publishConfig": {
     "access": "public",

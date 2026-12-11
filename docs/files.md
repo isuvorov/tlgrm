@@ -27,7 +27,8 @@ https://tg.example.com/files/<secret>/1671.jpg
 One-time link, valid for 3 minutes: curl -fsS -o "1671.jpg" "https://…"
 ```
 
-`telegram-get-profile-photo` answers the same way. The extension and type come
+`telegram-get-profile-photo` and `telegram-export-chat` ([export.md](export.md))
+answer the same way. The extension and type come
 from the first bytes of the file; an unrecognized format gets `.bin`.
 
 ## 3. Upload

@@ -6,8 +6,8 @@ on:
 
 jobs:
   test:
-    # darwin-only package ("os": ["darwin"]), and the suite spawns real owner
-    # processes over unix sockets — the same platform the tool runs on.
+    # The suite spawns real owner processes over unix sockets — the same
+    # platform the owners run on.
     runs-on: macos-latest
 
     steps:

@@ -63,10 +63,13 @@ tlgrm logs -n 40                  # tail an owner log after the fact
 tlgrm orphans                     # package processes and their lock files
 tlgrm login <account>             # QR login
 tlgrm info                        # versions, session base, discovered accounts
+tlgrm export <chat>               # chat history into messages.jsonl and authors.csv
 
 tlgrm start|stop [account ...]    # background owner, when you do want it detached
 tlgrm daemon start|up|stop|status # `server` under launchd: survives logout, crashes and reboots
 ```
+
+`export` also takes `--account <name>` and `--out <dir>`.
 
 Flags: `--json`, `--lines N` / `-n N`, `--no-color`, `--version`.
 
@@ -75,6 +78,21 @@ Flags: `--json`, `--lines N` / `-n N`, `--no-color`, `--version`.
 `start` / `stop` exist for the detached case: `start` spawns an owner and returns, `stop` signals it. No supervisor watches it, so after a crash you start it again yourself.
 
 Without a terminal — output redirected to a file, cron, `nohup` — `serve` logs one `started` line (version, pid, URL, accounts, config file) and one `stopped` line when a signal arrives, instead of the banner and the live request box. A log file is read for what happened and when, and the banner carries the token in a pasteable config.
+
+### Export a chat
+
+```bash
+export TLGRM_MCP_URL=https://tg.example.com/mcp   # a running tlgrm server
+export TLGRM_MCP_TOKEN=…                          # its bearer token
+tlgrm export @example_chat --account work --out ./example-chat
+```
+
+Downloads the whole history into two files: `messages.jsonl`, one message per
+line, and `authors.csv`, one sender per line. Runs on a machine with no Telegram
+session, reads only, downloads no media. Run it again with the same folder to add
+only the new messages; an interrupted run continues from the last saved one.
+
+**→ [docs/export.md](docs/export.md)**: file format, resume, limits, errors.
 
 ### As an MCP server
 
@@ -124,9 +142,9 @@ The header form keeps the token out of the URL, out of shell history and out of
 every log that records paths — `maskSecrets()` has to redact `/mcp/auth/<token>`
 precisely because the path form leaks it otherwise.
 
-That is 175 tools: 168 from the supervised package plus seven of our own
+That is 176 tools: 168 from the supervised package plus eight of our own
 (`telegram-daemons-status`, `-doctor`, `-orphans`, `telegram-daemon-start`,
-`-stop`, `-logs`, and `telegram-transcribe-media`). Over HTTP there is one more,
+`-stop`, `-logs`, `telegram-transcribe-media` and `telegram-export-chat`). Over HTTP there is one more,
 `telegram-create-upload-link`.
 
 **Choosing the account.** Every proxied Telegram tool takes an extra optional
@@ -149,6 +167,18 @@ parameter is the same edit — one entry covers every account.
 `telegram-download-media` returns a one-time link valid for 3 minutes, and
 `telegram-create-upload-link` returns one to send a file to. Details —
 [docs/files.md](docs/files.md).
+
+**Chat history.** `telegram-export-chat` returns a message count, an id range and
+a one-time link to a JSONL file, so the history never enters the model context:
+
+```jsonc
+{ "name": "telegram-export-chat",
+  "arguments": { "account": "work", "chatId": "@example_chat", "afterId": 1200 } }
+// afterId is optional: only messages after this id
+```
+
+One call runs for about 45 seconds. When messages remain, the answer names the
+`afterId` of the next call. Details — [docs/export.md](docs/export.md).
 
 **Voice and video to text.** `telegram-transcribe-media` turns a voice message,
 video note, audio or video into text on the host running `tlgrm`, so an agent
@@ -252,6 +282,8 @@ The `$schema` line gives editors completion and inline docs for every setting. J
 | `TLGRM_PORT` / `TLGRM_HOST` | Where the HTTP + MCP surface binds | `127.0.0.1:7717` |
 | `TLGRM_TOKEN` | Bearer token for that surface | generated per run |
 | `TLGRM_PUBLIC_URL` | Address file links are built from | address of the MCP request |
+| `TLGRM_MCP_URL` | Remote server `tlgrm export` reads from, `https://…/mcp` | — |
+| `TLGRM_MCP_TOKEN` | Bearer token of that server; environment only, never a flag | — |
 | `TLGRM_LOG_DIR` | Where owner logs are written | `~/.local/share/tlgrm/logs` |
 
 Accounts are **discovered**: every subdirectory of the session base holding a `session` file counts. Set `TLGRM_ACCOUNTS` (or `accounts`) to override.
@@ -296,6 +328,11 @@ So a live owner is whoever **actually accepts connections on the socket**, never
 | `src/mcp.ts` | MCP server (stdio) |
 | `src/file-links.ts` | One-time links that carry files over HTTP |
 | `src/file-args.ts` | Which tool arguments are files, and what they may hold |
+| `src/api/export-chat.ts` | Chat export: parts from a remote server into a folder |
+| `src/owner-export.ts` | Reads the history inside the owner |
+| `src/export-tool.ts` | MCP tool `telegram-export-chat` |
+| `src/export-store.ts` | `messages.jsonl` and `authors.csv`: resume, dedupe |
+| `src/remote-server.ts` | Calls the tools of a remote server |
 | `src/api/serve.ts` | Foreground owners, one child per account |
 | `src/api/probe-owner.ts` | Who owns the connection |
 | `src/api/get-status.ts` | Per-account verdict and advice |
@@ -326,6 +363,7 @@ Every operation takes a single options object plus an optional `config`, so a ca
 - `login({ account })` → `{ ok, message }`; inherits stdio for the QR code
 - `listOrphans()` → `{ processes, owners, unclaimed }`
 - `tailLogs({ account, lines? })` → `{ path, exists, lines }`
+- `exportChat({ chat, outDir, account?, url?, token?, onProgress? })` → `{ added, total, lastId, messagesFile, authorsFile, … }`; `url` and `token` default to `TLGRM_MCP_URL` and `TLGRM_MCP_TOKEN`
 - `doctor({ mcpConfigs? })` → `{ accounts, orphans, findings }`
 
 Also exported: `loadConfig`, `discoverAccounts`, `parseEnvFile`, `resolveSessionBase`, `probeSocket`, `pidExists`, `readLockPid`, `listPackageProcesses`.
@@ -363,6 +401,9 @@ Covered: the `.env` parser, account discovery, PID liveness including the EPERM 
 
 Covered too: MCP over HTTP — a real `initialize` / `tools/list` / `tools/call` handshake against the running server.
 
+Covered too: chat export — the CLI, the HTTP server and the package's real owner
+against a synthetic Telegram history.
+
 Not covered: MCP over stdio (verified by hand) and the probe's `alive` branch (a sandbox cannot listen on a unix socket).
 
 ---
@@ -389,7 +430,7 @@ Releases are version + CHANGELOG + GitHub release + npm publish of the `tsdown` 
 
 ## Limitations
 
-- **macOS only** in practice: process and path assumptions are mac-shaped.
+- **Owners are macOS only** in practice: process and path assumptions are mac-shaped. The package installs on Linux too, for `tlgrm export`, which needs no owner there.
 - **node >= 23.6** — in a checkout the TypeScript sources run directly; the npm package ships the build in `lib/`.
 - **Nothing survives the terminal.** `serve` is foreground by design; there is no supervisor that restarts an owner after a crash or a reboot.
 - **The Telegram IPC socket has no authentication.** Access control is POSIX permissions alone: the socket is `0600`, the account directory `0700`. Any process running as the same user can issue tool calls against the account. That is the supervised package's design.

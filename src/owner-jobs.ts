@@ -5,6 +5,7 @@ const FIRST_WAIT_MS = 1000;
 const POLL_INTERVAL_MS = 500;
 const KEEP_RESULT_MS = 10 * 60_000;
 export const MAX_JOB_MS = 60 * 60_000;
+export const UNKNOWN_OUTCOME = "check the chat before sending again";
 
 interface JobRequest {
   id: string;
@@ -39,7 +40,7 @@ export function withJobs(handler: Handler, firstWaitMs = FIRST_WAIT_MS): Handler
     const job = jobs.get(request.id);
     if (!job) {
       throw new Error(
-        "the Telegram connection restarted during the transfer; check the chat before sending again",
+        `the Telegram connection restarted during the transfer; ${UNKNOWN_OUTCOME}`,
       );
     }
     const outcome = await Promise.race([job, after(request.start ? firstWaitMs : 0)]);
@@ -61,9 +62,7 @@ export async function runJob(params: {
   let result = await call({ ...args, [JOB_KEY]: { id, start: true } });
   while ((result as Record<string, unknown> | undefined)?.[PENDING_KEY]) {
     if (Date.now() > deadline) {
-      throw new Error(
-        "the transfer is still running; check the chat before sending again",
-      );
+      throw new Error(`the transfer is still running; ${UNKNOWN_OUTCOME}`);
     }
     await after(pollMs);
     result = await call({ [JOB_KEY]: { id } });

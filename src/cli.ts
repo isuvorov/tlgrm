@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { daemonStart, daemonStatus, daemonStop, daemonUp } from "./api/daemon.ts";
 import { doctor } from "./api/doctor.ts";
+import { exportChat } from "./api/export-chat.ts";
 import { getStatus } from "./api/get-status.ts";
 import { listOrphans } from "./api/list-orphans.ts";
 import { login } from "./api/login.ts";
@@ -14,8 +15,11 @@ import { startDaemon } from "./api/start-daemon.ts";
 import { stopDaemon } from "./api/stop-daemon.ts";
 import { tailLogs } from "./api/tail-logs.ts";
 import { BIN_NAME, PACKAGE_NAME, VERSION } from "./constants.ts";
+import { safeFileName } from "./file-links.ts";
+import { MCP_TOKEN_ENV } from "./remote-server.ts";
 import { loadUserConfig, saveUserConfig } from "./settings/load.ts";
 import { type Config, loadConfig } from "./utils/config.ts";
+import { errorMessage } from "./utils/errors.ts";
 import {
   colorSeverity,
   configBlock,
@@ -55,6 +59,9 @@ export interface Args {
   host?: string;
   token?: string;
   noHttp: boolean;
+  account?: string;
+  out?: string;
+  missingValue: string[];
   /**
    * Flags we did not recognise.
    *
@@ -73,6 +80,7 @@ export function parseArgs(argv: string[]): Args {
     noColor: false,
     version: false,
     noHttp: false,
+    missingValue: [],
     unknown: [],
   };
 
@@ -115,6 +123,22 @@ export function parseArgs(argv: string[]): Args {
         }
         break;
       }
+      case "--account":
+      case "--out": {
+        if (command !== "export") {
+          args.unknown.push(flag);
+          break;
+        }
+        const value = inline ?? rest[i + 1];
+        if (!value || (inline === undefined && value.startsWith("-"))) {
+          args.missingValue.push(flag);
+          break;
+        }
+        if (flag === "--account") args.account = value;
+        else args.out = value;
+        if (inline === undefined) i += 1;
+        break;
+      }
       case "--no-http":
         args.noHttp = true;
         break;
@@ -127,7 +151,8 @@ export function parseArgs(argv: string[]): Args {
         args.version = true;
         break;
       default:
-        if (arg.startsWith("-")) args.unknown.push(arg);
+        if (command === "export" && /^-\d+$/.test(arg)) args.accounts.push(arg);
+        else if (arg.startsWith("-")) args.unknown.push(flag ?? arg);
         else args.accounts.push(arg);
     }
   }
@@ -148,6 +173,7 @@ const HELP_COMMANDS: [string, string][] = [
     "server [account ...]",
     "Start owners and the HTTP API server with MCP-over-HTTP  [aliases: serve]",
   ],
+  ["export <chat>", "Download the history of a chat from a remote server"],
   ["logs [account ...]", "Show the owner logs (tail of the log files)"],
   ["daemon", "Run the HTTP server in the background (launchd, macOS)"],
   ["start [account ...]", "Run an owner in the background"],
@@ -168,6 +194,8 @@ const HELP_OPTIONS: [string, string, string][] = [
   ["    --port", "HTTP port", "[number] [default: 7717]"],
   ["    --host", "Bind address", '[string] [default: "127.0.0.1"]'],
   ["    --token", "Pin the bearer token", "[string]"],
+  ["    --account", "Account to read with (export)", "[string]"],
+  ["    --out", "Output folder (export)", "[string]"],
   ["    --no-http", "Owners only, no port", "[boolean]"],
   ["    --no-color", "Disable colours", "[boolean]"],
   ["-h, --help", "Show help", "[boolean]"],
@@ -242,6 +270,7 @@ const COMMANDS = [
   "server",
   "daemon",
   "config",
+  "export",
   "serve",
   "status",
   "doctor",
@@ -254,6 +283,47 @@ const COMMANDS = [
   "stop",
   "help",
 ];
+
+async function runExport(args: Args): Promise<number> {
+  const [chat, ...extra] = args.accounts;
+  const problem =
+    args.missingValue.length > 0
+      ? `${args.missingValue.join(", ")} needs a value`
+      : !chat || extra.length > 0
+        ? `Name one chat: ${BIN_NAME} export <chat> [--account <name>] [--out <dir>]`
+        : undefined;
+  if (problem || !chat) {
+    writeError(`${red("✗")} ${problem}`);
+    return 1;
+  }
+
+  const outDir = args.out ?? `${BIN_NAME}-export-${safeFileName(chat.replace(/^@/, ""))}`;
+  try {
+    const result = await exportChat({
+      chat,
+      account: args.account,
+      outDir,
+      onProgress: ({ added, lastId, waitSeconds }) => {
+        const state = waitSeconds
+          ? `Telegram limits the requests, waiting ${waitSeconds} s`
+          : `${added} new messages, up to id ${lastId}`;
+        writeError(dim(state));
+      },
+    });
+    if (args.json) console.log(JSON.stringify(result, null, 2));
+    else {
+      write(
+        `${green("✓")} ${bold(result.title ?? chat)}  ${result.added} new messages, ${result.total} in total`,
+      );
+      write(dim(`  ${result.messagesFile}`));
+      write(dim(`  ${result.authorsFile}`));
+    }
+    return 0;
+  } catch (error) {
+    writeError(`${red("✗")} ${errorMessage(error)}`);
+    return 1;
+  }
+}
 
 /** `tail -F` until Ctrl+C: -F survives the log being created or rotated. */
 function followLog(path: string, lines: number): Promise<number> {
@@ -285,6 +355,13 @@ export async function run(argv: string[]): Promise<number> {
   if (args.command === "") {
     console.error(formatHelp());
     console.error(red("Please specify a command"));
+    return 1;
+  }
+
+  if (args.command === "export" && argv.some((arg) => /^--token(=|$)/.test(arg))) {
+    writeError(
+      `${red("✗")} --token is not accepted here, put the token into ${MCP_TOKEN_ENV}`,
+    );
     return 1;
   }
 
@@ -435,6 +512,9 @@ export async function run(argv: string[]): Promise<number> {
       }
       return 0;
     }
+
+    case "export":
+      return runExport(args);
 
     case "logs": {
       const tails = await Promise.all(

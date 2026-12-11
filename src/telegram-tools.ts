@@ -5,6 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as zm from "zod/mini";
 import { transcribeMedia } from "./api/transcribe-media.ts";
 import { PACKAGE_NAME } from "./constants.ts";
+import { registerExportChat } from "./export-tool.ts";
 import {
   assertOutsideSessions,
   hasPathArgs,
@@ -236,6 +237,15 @@ export async function registerTelegramTools(params: {
     accountArg,
     resolveAccount,
     call: async (account, tool, args) => textOf(await callOwner(account, tool, args)),
+  });
+
+  registerExportChat({
+    server,
+    sessionBase: config.sessionBase,
+    files,
+    accountArg,
+    resolveAccount,
+    call: callOwner,
   });
 
   if (files) registerUploadLink(server, files);
