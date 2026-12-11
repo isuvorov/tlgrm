@@ -1,3 +1,10 @@
+# [0.5.0](https://github.com/isuvorov/tlgrm/compare/v0.4.0...v0.5.0) (2026-12-11)
+
+
+### Features
+
+* **export:** download a chat history with one command or MCP tool ([40d4ee7](https://github.com/isuvorov/tlgrm/commit/40d4ee7fde6da675181cd426a395f07b366139fe))
+
 # [0.4.0](https://github.com/isuvorov/tlgrm/compare/v0.3.0...v0.4.0) (2026-12-09)
 
 
