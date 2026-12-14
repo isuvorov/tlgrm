@@ -31,8 +31,11 @@ spawn(nodeBin(), ownerArgs(config), { env: { …, TLGRM_OWNER_PRELOAD: "1" } })
 The preload is the one piece of ours inside the owner. It runs file transfers as
 jobs past the package's 28-second limit (see [files.md §7](files.md#7-long-transfers)),
 writes downloads straight to disk, adds `telegram-export-chat`, which the package
-does not have (see [export.md §5](export.md#5-how-it-works)), and relabels round video messages `video_note`
-(see [transcription.md §7](transcription.md#7-video-notes-the-video_note-tag)).
+does not have (see [export.md §5](export.md#5-how-it-works)), relabels round video messages `video_note`
+(see [transcription.md §7](transcription.md#7-video-notes-the-video_note-tag)), and makes
+`telegram-get-replies` work on a message that is itself a reply: Telegram refuses
+`messages.getReplies` there with `MSG_ID_INVALID` or `PEER_ID_INVALID`, so the
+preload reads the 200 messages that follow it and keeps the direct replies (`src/owner-replies.ts`).
 
 `packageCliPath()` (`src/utils/paths.ts`) resolves the copy pinned in this
 repo's `node_modules` first and a Homebrew-global install second. Owner and

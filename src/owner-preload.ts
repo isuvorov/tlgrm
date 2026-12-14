@@ -10,6 +10,7 @@ import {
   type HistoryService,
 } from "./owner-export.ts";
 import { withJobs } from "./owner-jobs.ts";
+import { type GetReplies, withReplyFallback } from "./owner-replies.ts";
 
 /** Label the package's media info gets for a round video message. */
 export const VIDEO_NOTE_TYPE = "video_note";
@@ -58,7 +59,11 @@ type RegisterTool = (
 ) => unknown;
 
 interface ServiceClass {
-  prototype: { extractMediaInfo?: Extract; downloadMedia?: unknown };
+  prototype: {
+    extractMediaInfo?: Extract;
+    downloadMedia?: unknown;
+    getReplies?: GetReplies;
+  };
 }
 
 async function ownerServer(
@@ -123,6 +128,11 @@ async function patchService(packageFile: string): Promise<void> {
     proto.downloadMedia = downloadMediaToFile;
   } else {
     console.error("[tlgrm] downloadMedia not found — big files are held in memory");
+  }
+  if (typeof proto?.getReplies === "function") {
+    proto.getReplies = withReplyFallback(proto.getReplies);
+  } else {
+    console.error("[tlgrm] getReplies not found — replies to a reply stay an error");
   }
 }
 
