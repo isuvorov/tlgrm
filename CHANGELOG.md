@@ -1,3 +1,11 @@
+## [0.5.2](https://github.com/isuvorov/tlgrm/compare/v0.5.1...v0.5.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **owner:** keep a non-socket file unknown on linux, and run the owner unpatched when its client is missing ([2ee5c77](https://github.com/isuvorov/tlgrm/commit/2ee5c779558d9fb4a0471f0774313f7dde1a462b))
+* **replies:** answer get-replies on a message that is itself a reply instead of failing ([33cf616](https://github.com/isuvorov/tlgrm/commit/33cf616c8192eeb02ffea0974aecaae4f62c1073))
+
 ## [0.5.1](https://github.com/isuvorov/tlgrm/compare/v0.5.0...v0.5.1) (2026-12-11)
 
 
