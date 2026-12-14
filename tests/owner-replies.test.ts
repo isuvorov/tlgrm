@@ -35,7 +35,10 @@ describe("replies to a reply", () => {
       ],
       136,
     );
-    assert.deepEqual(got.map((m) => m.id), [137, 140]);
+    assert.deepEqual(
+      got.map((m) => m.id),
+      [137, 140],
+    );
   });
 
   test("a thread root goes through the package untouched", async () => {
@@ -85,6 +88,9 @@ describe("replies to a reply", () => {
     });
     const history = [137, 138, 139].map((id) => ({ id, replyTo: { replyToMsgId: 136 } }));
     const got = await getReplies.call(service(history), "-100", 136, 2);
-    assert.deepEqual(got.map((m) => m.id), [137, 138]);
+    assert.deepEqual(
+      got.map((m) => m.id),
+      [137, 138],
+    );
   });
 });
