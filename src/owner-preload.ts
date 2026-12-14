@@ -139,9 +139,15 @@ async function patchService(packageFile: string): Promise<void> {
 async function patchOwner(): Promise<void> {
   const cli = process.argv[1];
   if (!cli) return;
-  const packageFile = realpathSync(
-    join(dirname(realpathSync(cli)), "telegram-client.js"),
-  );
+  let packageFile: string;
+  try {
+    packageFile = realpathSync(join(dirname(realpathSync(cli)), "telegram-client.js"));
+  } catch (error) {
+    // Not the package we know how to patch: the owner still runs, unpatched.
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`[tlgrm] owner preload skipped — no package client: ${reason}`);
+    return;
+  }
   const patches = {
     "transfers stay limited to 28 seconds": patchJobs,
     "video notes stay labelled `video`": patchService,

@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { connect } from "node:net";
 import { PROBE_TIMEOUT_MS } from "../constants.ts";
 
@@ -63,8 +64,13 @@ export function probeSocket(options: ProbeSocketOptions): Promise<ProbeResult> {
       switch (error.code) {
         case "ENOENT":
           return finish("dead", "no socket file");
+        // Linux refuses a connect to a regular file the same way as to a socket
+        // nobody listens on (macOS says ENOTSOCK). Only a real socket file
+        // proves death; anything else in its place stays `unknown`.
         case "ECONNREFUSED":
-          return finish("dead", "connection refused — nobody is listening");
+          return isSocketFile(socketPath)
+            ? finish("dead", "connection refused — nobody is listening")
+            : finish("unknown", "not a socket in place of the socket file");
         // EPERM/EACCES — a sandbox denied access to the socket (typical for the
         // Bash tool inside a Claude Code session). That says nothing about the
         // owner, so it must not count as death.
@@ -76,4 +82,12 @@ export function probeSocket(options: ProbeSocketOptions): Promise<ProbeResult> {
       }
     });
   });
+}
+
+function isSocketFile(path: string): boolean {
+  try {
+    return lstatSync(path).isSocket();
+  } catch {
+    return false;
+  }
 }
