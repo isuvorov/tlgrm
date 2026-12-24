@@ -144,7 +144,7 @@ precisely because the path form leaks it otherwise.
 
 That is 176 tools: 168 from the supervised package plus eight of our own
 (`telegram-daemons-status`, `-doctor`, `-orphans`, `telegram-daemon-start`,
-`-stop`, `-logs`, `telegram-transcribe-media` and `telegram-export-chat`). Over HTTP there is one more,
+`-stop`, `-logs`, `telegram-transcribe-media`, `telegram-understand-media` and `telegram-export-chat`). Over HTTP there is one more,
 `telegram-create-upload-link`.
 
 **Choosing the account.** Every proxied Telegram tool takes an extra optional
@@ -179,6 +179,13 @@ a one-time link to a JSONL file, so the history never enters the model context:
 
 One call runs for about 45 seconds. When messages remain, the answer names the
 `afterId` of the next call. Details — [docs/export.md](docs/export.md).
+
+**Hear and see a message in one call.** `telegram-understand-media` returns the
+speech of a voice, video note or video with timestamps, plus one picture made of
+its frames and the second of each. Pass `at: [12.5]` for full-size frames. With
+`TLGRM_WARM_CHATS=account:chatId` the server does this as messages arrive, and
+`telegram-read-messages` shows the speech right under the message. Details:
+[docs/transcription.md §10](docs/transcription.md#10-hear-and-see-telegram-understand-media).
 
 **Voice and video to text.** `telegram-transcribe-media` turns a voice message,
 video note, audio or video into text on the host running `tlgrm`, so an agent

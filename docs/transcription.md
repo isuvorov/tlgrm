@@ -275,3 +275,48 @@ server binds to loopback unless configured otherwise.
 After step 2, the transcript is at
 `~/.local/share/tlgrm/transcripts/work/@someone/12345.txt` on the `tlgrm` host,
 and no media file remains in the temp directory.
+
+---
+
+## 10. Hear and see: `telegram-understand-media`
+
+One call, one download, both halves of a message:
+
+```jsonc
+{ "name": "telegram-understand-media",
+  "arguments": { "account": "work", "chatId": "@someone", "messageId": 12345 } }
+```
+
+The answer is text (length, speech as SRT, the second of every frame) and one
+JPEG: up to 12 frames in rows of 3. Audio has no picture, a photo comes back as
+is, a silent video has no speech. If one half fails, the other still arrives,
+with the reason next to it.
+
+- **`at: [12.5, 17]`** returns only full-size frames (up to 1280 px) at these
+  seconds, 6 at most. They are not cached: the media is downloaded again.
+- **Cache.** `<id>.srt`, `<id>.jpg` and `<id>.json` next to the transcripts (§5).
+  The `.srt` is shared with `telegram-transcribe-media`. A failed half is not
+  cached.
+- **Needs** `ffmpeg` and `ffprobe`; they come in the same package.
+
+### Ahead of the question: `TLGRM_WARM_CHATS`
+
+```bash
+TLGRM_WARM_CHATS="work:123456789,work:@someone" tlgrm serve
+```
+
+`tlgrm serve` looks at the last 10 messages of each listed chat every 20 seconds
+and digests new voices, video notes and videos up to 10 minutes long. Reading
+does not mark the chat as read. A message that fails twice is left alone until
+the restart. Use the same form of `chatId` as your agent does, see §5.
+
+`telegram-read-messages` prints the speech it finds in the cache under the
+message, whether it came from here or from an earlier call:
+
+```
+[#12345] [2026-01-01T10:00:00.000Z] Someone:  [video_note: video.mp4]
+[speech] Hi, look at this button…
+```
+
+Code: `src/api/understand-media.ts`, `src/media-frames.ts`,
+`src/understand-tool.ts`, `src/media-warmer.ts`.

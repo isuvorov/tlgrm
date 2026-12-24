@@ -104,7 +104,7 @@ export const brflyTranscribe: Transcriber = async (file, srt) => {
 };
 
 /** The package says "Error: …" in its text; turn the known cases into plain words. */
-function explainDownloadError(text: string, messageId: number): string {
+export function explainDownloadError(text: string, messageId: number): string {
   const message = text.replace(/^Error:\s*/, "");
   if (/has no media/.test(message))
     return `message ${messageId} has no media to transcribe`;

@@ -1,42 +1,12 @@
-import { randomUUID } from "node:crypto";
-import { connect } from "node:net";
-import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as zm from "zod/mini";
 import { transcribeMedia } from "./api/transcribe-media.ts";
-import { PACKAGE_NAME } from "./constants.ts";
 import { registerExportChat } from "./export-tool.ts";
-import {
-  assertOutsideSessions,
-  hasPathArgs,
-  isPathKey,
-  mapPathArgs,
-} from "./file-args.ts";
+import { assertOutsideSessions, isPathKey, mapPathArgs } from "./file-args.ts";
 import { type FileLinks, LINK_TTL_MS, UPLOAD_REF, UPLOAD_TTL_MS } from "./file-links.ts";
-import { runJob } from "./owner-jobs.ts";
+import { connectOwners, packageModule, textOf } from "./owner-client.ts";
+import { registerUnderstandMedia, showKnownSpeech } from "./understand-tool.ts";
 import { ACCOUNT_ENV, type Config } from "./utils/config.ts";
-import { packageDistDir, socketPath } from "./utils/paths.ts";
-
-/**
- * The supervised package's internals, imported by path.
- *
- * Its `exports` map only publishes `.`, `./service` and `./manifest`, so the
- * tool registry and the IPC client are reached through the file path instead.
- * That is a deliberate coupling to a private surface: the alternative is
- * reimplementing 181 tool schemas, and the version is pinned in this repo, so a
- * breaking rename shows up as a load error here rather than as silent drift.
- */
-function packageModule(config: Config, file: string): string {
-  const dist = packageDistDir(config);
-  if (!dist) throw new Error(`${PACKAGE_NAME} not found next to ${config.projectDir}`);
-  return join(dist, file);
-}
-
-interface IpcClientLike {
-  connect(): Promise<boolean>;
-  call(tool: string, args: unknown): Promise<unknown>;
-  setOnDisconnect(cb: () => void): void;
-}
 
 interface RegisteredTool {
   inputSchema?: { shape?: Record<string, unknown> };
@@ -47,6 +17,8 @@ export interface FileTransfer {
   links: FileLinks;
   origin: string;
 }
+
+const READ_MESSAGES_TOOL = "telegram-read-messages";
 
 const SAVE_KEYS: Record<string, string> = {
   "telegram-download-media": "downloadPath",
@@ -90,9 +62,6 @@ export async function registerTelegramTools(params: {
     process.env[ACCOUNT_ENV] ??
     (accounts.length === 1 ? accounts[0] : undefined);
 
-  const { IpcClient } = (await import(packageModule(config, "client.js"))) as {
-    IpcClient: new (opts?: { connectFn?: typeof connect }) => IpcClientLike;
-  };
   const { registerTools } = (await import(packageModule(config, "tools/index.js"))) as {
     registerTools: (server: McpServer, telegram: unknown) => void;
   };
@@ -104,40 +73,7 @@ export async function registerTelegramTools(params: {
   // and every actual call is forwarded to the owner that holds the connection.
   registerTools(server, new TelegramService(0, ""));
 
-  // One client per account, connected on first use and dropped when its socket
-  // closes, so a restarted owner is picked up without restarting us.
-  const clients = new Map<string, IpcClientLike>();
-
-  const ipcFor = async (account: string): Promise<IpcClientLike> => {
-    const existing = clients.get(account);
-    if (existing) return existing;
-
-    const socket = socketPath(config, account);
-    // The package resolves the socket from TELEGRAM_SESSION_PATH at call time.
-    // Overriding connectFn targets the account we were asked for instead, so
-    // one process can speak for all of them.
-    const candidate = new IpcClient({
-      connectFn: (() => connect(socket)) as unknown as typeof connect,
-    });
-    if (!(await candidate.connect())) {
-      throw new Error(
-        `cannot reach the owner of "${account}" at ${socket} — start it with \`tlgrm serve\``,
-      );
-    }
-    candidate.setOnDisconnect(() => clients.delete(account));
-    clients.set(account, candidate);
-    return candidate;
-  };
-
-  const callOwner = async (
-    account: string,
-    tool: string,
-    args: Record<string, unknown>,
-  ): Promise<unknown> => {
-    const ipc = await ipcFor(account);
-    if (!hasPathArgs(args)) return ipc.call(tool, args);
-    return runJob({ id: randomUUID(), args, call: (next) => ipc.call(tool, next) });
-  };
+  const callOwner = await connectOwners(config);
 
   const resolveAccount = (named: unknown): string => {
     if (typeof named === "string" && named !== "") {
@@ -192,6 +128,13 @@ export async function registerTelegramTools(params: {
         : zm.object({ account: accountArg }),
     });
 
+    const forward = async (target: string, forwarded: Record<string, unknown>) => {
+      const result = await callOwner(target, name, forwarded);
+      return name === READ_MESSAGES_TOOL
+        ? showKnownSpeech(result, target, String(forwarded.chatId))
+        : result;
+    };
+
     Object.assign(tool, {
       handler: async (args: Record<string, unknown> = {}) => {
         const { account, ...rest } = args;
@@ -201,7 +144,7 @@ export async function registerTelegramTools(params: {
             assertOutsideSessions(path, config.sessionBase);
             return path;
           });
-          return callOwner(target, name, rest);
+          return forward(target, rest);
         }
 
         const saveKey = SAVE_KEYS[name];
@@ -221,7 +164,7 @@ export async function registerTelegramTools(params: {
           }
           return files.links.resolveUpload(ref);
         });
-        return callOwner(target, name, withFiles);
+        return forward(target, withFiles);
       },
     });
     if (files && SAVE_KEYS[name]) {
@@ -233,6 +176,13 @@ export async function registerTelegramTools(params: {
   // Registered after the loop on purpose: it runs here, on the owner's host,
   // and only uses the owner for the download.
   registerTranscribeMedia({
+    server,
+    accountArg,
+    resolveAccount,
+    call: async (account, tool, args) => textOf(await callOwner(account, tool, args)),
+  });
+
+  registerUnderstandMedia({
     server,
     accountArg,
     resolveAccount,
@@ -335,16 +285,6 @@ function registerUploadLink(server: McpServer, files: FileTransfer): void {
       return { content: [{ type: "text" as const, text }] };
     },
   );
-}
-
-/** Text of a tool result coming back over IPC, `Error: …` included. */
-function textOf(result: unknown): string {
-  const content = (result as { content?: { type: string; text?: string }[] } | undefined)
-    ?.content;
-  return (content ?? [])
-    .filter((part) => part.type === "text")
-    .map((part) => part.text ?? "")
-    .join("\n");
 }
 
 export const TRANSCRIBE_MEDIA_TOOL = "telegram-transcribe-media";

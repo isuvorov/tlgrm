@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { BIN_NAME, TERMINATE_TIMEOUT_MS, VERSION } from "../constants.ts";
 import { resolveBind, type StartedHttp, startHttp } from "../http.ts";
+import { startWarming } from "../media-warmer.ts";
 import { loadUserConfig } from "../settings/load.ts";
 import { TOKEN_ENV } from "../utils/auth.ts";
 import { type Config, loadConfig, requireCreds } from "../utils/config.ts";
@@ -226,7 +227,13 @@ export async function serveAccounts(options: ServeOptions = {}): Promise<number>
   // either way.
   beginRequestBox(bannerTail);
 
-  return waitForShutdown(children, http?.server);
+  // A run without the surface leaves this to the one that has it.
+  const stopWarming = http ? await startWarming(config) : undefined;
+  try {
+    return await waitForShutdown(children, http?.server);
+  } finally {
+    stopWarming?.();
+  }
 }
 
 /**
