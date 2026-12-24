@@ -1,3 +1,10 @@
+# [0.6.0](https://github.com/isuvorov/tlgrm/compare/v0.5.2...v0.6.0) (2026-12-24)
+
+
+### Features
+
+* **media:** hear and see a message in one call, and digest chosen chats as media arrives ([c4f0eca](https://github.com/isuvorov/tlgrm/commit/c4f0ecab03260100723a811609674912213e0b30))
+
 ## [0.5.2](https://github.com/isuvorov/tlgrm/compare/v0.5.1...v0.5.2) (2026-12-14)
 
 
