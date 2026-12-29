@@ -1,3 +1,10 @@
+# [0.7.0](https://github.com/isuvorov/tlgrm/compare/v0.6.0...v0.7.0) (2026-12-29)
+
+
+### Features
+
+* **owner:** show the text of rich messages, and move to mcp-telegram 1.59 on teleproto ([04c66b7](https://github.com/isuvorov/tlgrm/commit/04c66b75e3d83396963a8cc33e85e2183cc63f6e))
+
 # [0.6.0](https://github.com/isuvorov/tlgrm/compare/v0.5.2...v0.6.0) (2026-12-24)
 
 
