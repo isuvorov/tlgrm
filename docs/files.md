@@ -65,6 +65,11 @@ Over HTTP any argument whose name ends in `path`, at any depth, must be an
 `upload:<id>`. Server paths, `file://` and `https://` are refused before the call
 reaches the owner, so an argument added by a package upgrade is closed by default.
 
+The package has a limit of its own, over stdio too: it reads files from the home and
+temp folders, writes to Downloads, Desktop, Documents and temp folders, and refuses
+hidden ones. `MCP_TELEGRAM_FILE_DIRS` replaces both lists. Set it when `TMPDIR` is
+inside a hidden folder, or no file can be sent or downloaded.
+
 ## 6. Behind a proxy
 
 Links are built from the `Host` and `X-Forwarded-Proto` of the MCP request. If the

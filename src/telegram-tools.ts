@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as zm from "zod/mini";
 import { transcribeMedia } from "./api/transcribe-media.ts";
+import { EXPORT_TOOL } from "./export-format.ts";
 import { registerExportChat } from "./export-tool.ts";
 import { assertOutsideSessions, isPathKey, mapPathArgs } from "./file-args.ts";
 import { type FileLinks, LINK_TTL_MS, UPLOAD_REF, UPLOAD_TTL_MS } from "./file-links.ts";
@@ -104,6 +105,10 @@ export async function registerTelegramTools(params: {
   const registry = (
     server as unknown as { _registeredTools: Record<string, RegisteredTool> }
   )._registeredTools;
+
+  // The package has an export of its own under the same name; ours continues an
+  // earlier one and is registered below.
+  delete registry[EXPORT_TOOL];
 
   let count = 0;
   for (const [name, tool] of Object.entries(registry)) {

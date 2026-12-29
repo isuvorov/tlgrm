@@ -17,12 +17,13 @@ const service = (history: object[]): RepliesService & { asked: unknown[] } => {
         return history as never;
       },
     },
-    resolvePeer: async (chatId) => `peer:${chatId}`,
+    resolvePeerToRead: async (chatId) => `peer:${chatId}`,
     resolveSenderName: async (id) => `user ${id}`,
-    extractMediaInfo: () => undefined,
     extractReactions: () => undefined,
   };
 };
+
+const describeMedia = () => undefined;
 
 describe("replies to a reply", () => {
   test("keeps only direct replies newer than the message, oldest first", () => {
@@ -43,7 +44,7 @@ describe("replies to a reply", () => {
 
   test("a thread root goes through the package untouched", async () => {
     const own = [{ id: 135, text: "поло" }];
-    const getReplies = withReplyFallback(async () => own as never);
+    const getReplies = withReplyFallback(async () => own as never, describeMedia);
     const svc = service([]);
     assert.equal(await getReplies.call(svc, "-100", 134), own);
     assert.equal(svc.asked.length, 0);
@@ -53,7 +54,7 @@ describe("replies to a reply", () => {
     test(`${code} falls back to the history after the message`, async () => {
       const getReplies = withReplyFallback(async () => {
         throw new Error(`400: ${code} (caused by messages.GetReplies)`);
-      });
+      }, describeMedia);
       const svc = service([
         {
           id: 138,
@@ -75,17 +76,32 @@ describe("replies to a reply", () => {
     });
   }
 
+  test("an empty thread is checked against the history, its next page is not", async () => {
+    const getReplies = withReplyFallback(
+      async () => [],
+      () => ({ type: "photo" }),
+    );
+    const svc = service([{ id: 138, replyTo: { replyToMsgId: 136 } }]);
+    const got = await getReplies.call(svc, "-100", 136);
+    assert.deepEqual(
+      got.map((m) => [m.id, m.media]),
+      [[138, { type: "photo" }]],
+    );
+    assert.deepEqual(await getReplies.call(svc, "-100", 136, 20, 138), []);
+    assert.equal(svc.asked.length, 1);
+  });
+
   test("other errors are not swallowed", async () => {
     const getReplies = withReplyFallback(async () => {
       throw new Error("420: FLOOD_WAIT_30");
-    });
+    }, describeMedia);
     await assert.rejects(getReplies.call(service([]), "-100", 136), /FLOOD_WAIT/);
   });
 
   test("respects the limit", async () => {
     const getReplies = withReplyFallback(async () => {
       throw new Error("400: MSG_ID_INVALID");
-    });
+    }, describeMedia);
     const history = [137, 138, 139].map((id) => ({ id, replyTo: { replyToMsgId: 136 } }));
     const got = await getReplies.call(service(history), "-100", 136, 2);
     assert.deepEqual(

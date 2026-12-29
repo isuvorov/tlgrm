@@ -200,30 +200,17 @@ Every failure is a single line, with no stack trace:
 
 ---
 
-## 7. Video notes: the `[video_note]` tag
+## 7. Labels in message lists
 
 `telegram-read-messages`, the search tools and every other message listing label
-a round video message `[video_note]` instead of `[video]`. Voices remain
-`[audio]`, ordinary videos remain `[video]` or `[video: name.mp4]`.
+media the way the package does:
 
-The supervised package decides these labels in the owner process
-(`TelegramService.extractMediaInfo`) and ignores Telegram's `roundMessage`
-flag. `tlgrm` starts every owner with a preload:
-
-```
-node --import <tlgrm>/src/owner-preload.ts <package>/dist/cli.js serve      (TLGRM_OWNER_PRELOAD=1)
-```
-
-The preload wraps the method: a `video` whose `DocumentAttributeVideo`
-has `roundMessage: true` becomes `video_note`. The package itself is not
-modified, so this works from a checkout and from an npm install alike.
-
-- An owner started **before** updating `tlgrm` still uses the old labels. Run
-  `tlgrm daemon up`, or restart `tlgrm serve`.
-- An owner started any other way, for example by the package itself, does not
-  get the preload and keeps `[video]`.
-- If a future package version renames the method, the preload logs
-  `extractMediaInfo not found` once and does nothing. The owner keeps working.
+| Label | Message |
+|---|---|
+| `[voice]` | voice message |
+| `[video message]` | round video message |
+| `[video]`, `[video: name.mp4]` | video |
+| `[audio]`, `[audio: name.mp3]` | audio file |
 
 ---
 
@@ -256,7 +243,7 @@ mcp() {
     -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":$1}"
 }
 
-# 1. find the message: a voice shows as [audio], a video note as [video_note], the ID as [#12345]
+# 1. find the message: a voice shows as [voice], a video note as [video message], the ID as [#12345]
 mcp '{"name":"telegram-read-messages","arguments":{"account":"work","chatId":"@someone","limit":10}}'
 
 # 2. transcribe it — first call runs brfly
@@ -314,7 +301,7 @@ the restart. Use the same form of `chatId` as your agent does, see §5.
 message, whether it came from here or from an earlier call:
 
 ```
-[#12345] [2026-01-01T10:00:00.000Z] Someone:  [video_note: video.mp4]
+[#12345] [2026-01-01T10:00:00.000Z] Someone:  [video message: video.mp4]
 [speech] Hi, look at this button…
 ```
 

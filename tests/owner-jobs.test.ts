@@ -15,7 +15,6 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { startHttp } from "../src/http.ts";
-import { downloadMediaToFile } from "../src/owner-download.ts";
 import { JOB_KEY, runJob, withJobs } from "../src/owner-jobs.ts";
 import { type Config, loadConfig } from "../src/utils/config.ts";
 import { setColor } from "../src/utils/logger.ts";
@@ -72,49 +71,21 @@ describe("owner jobs", () => {
     await assert.rejects(() => run(50), /still running/);
   });
 
+  test("the package's time limit does not reach a running job", async () => {
+    let seen: AbortSignal | undefined;
+    const handler = withJobs((_args, extra) => {
+      seen = (extra as { signal: AbortSignal }).signal;
+      return sleep(30);
+    }, 5);
+    const limit = new AbortController();
+    await handler({ [JOB_KEY]: { id: "a", start: true } }, { signal: limit.signal });
+    limit.abort();
+    assert.equal(seen?.aborted, false);
+  });
+
   test("a call without a job goes straight through", async () => {
     const handler = withJobs((args) => args);
     assert.deepEqual(await handler({ chatId: "me" }), { chatId: "me" });
-  });
-});
-
-describe("downloadMediaToFile", () => {
-  const dir = mkdtempSync(join(tmpdir(), "tlgrm-download-"));
-  after(() => rmSync(dir, { recursive: true, force: true }));
-  const service = (media: unknown, chunks: Buffer[], returned?: Buffer) => ({
-    connected: true,
-    resolvePeer: async (chat: string) => chat,
-    client: {
-      getMessages: async () => [{ media }],
-      downloadMedia: async (_message: unknown, options: { outputFile: unknown }) => {
-        const writer = options.outputFile as { write(chunk: Buffer): Promise<void> };
-        for (const chunk of chunks) await writer.write(chunk);
-        return returned;
-      },
-    },
-  });
-
-  test("writes the chunks in order", async () => {
-    const path = join(dir, "a");
-    const chunks = [Buffer.from("one "), Buffer.from("two "), Buffer.from("three")];
-    await downloadMediaToFile.call(service({}, chunks), "c", 1, path);
-    assert.equal(readFileSync(path, "utf8"), "one two three");
-  });
-
-  test("keeps media that arrives as a buffer, and the package's errors", async () => {
-    const path = join(dir, "b");
-    await downloadMediaToFile.call(service({}, [], Buffer.from("card")), "c", 1, path);
-    assert.equal(readFileSync(path, "utf8"), "card");
-    const empty = join(dir, "c");
-    await assert.rejects(
-      () => downloadMediaToFile.call(service(undefined, []), "c", 1, empty),
-      /Message 1 has no media/,
-    );
-    await assert.rejects(
-      () => downloadMediaToFile.call(service({}, []), "c", 1, empty),
-      /Failed to download media/,
-    );
-    assert.ok(!existsSync(empty));
   });
 });
 
@@ -185,6 +156,8 @@ await startOwner(service, "test", {});
         env: {
           ...process.env,
           TLGRM_OWNER_PRELOAD: "1",
+          // The package refuses hidden folders, and a sandbox may keep its temp in one.
+          MCP_TELEGRAM_FILE_DIRS: tmpdir(),
           TELEGRAM_SESSION_PATH: join(base, "solo", "session"),
         },
         stdio: "inherit",

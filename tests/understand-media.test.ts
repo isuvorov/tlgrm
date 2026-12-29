@@ -147,10 +147,10 @@ describe("understandMedia", () => {
 
 describe("chat listing", () => {
   const listing = [
-    "[#7] [2026-01-01T10:00:00.000Z] A:  [video_note: video.mp4] [👍×1]",
+    "[#7] [2026-01-01T10:00:00.000Z] A:  [video message: video.mp4] [👍×1]",
     "[#6] [2026-01-01T09:00:00.000Z] A: first\n\nsecond paragraph",
     "[#5] [2026-01-01T08:00:00.000Z] A:  [photo]",
-    "[#4] [2026-01-01T07:00:00.000Z] A:  [audio]",
+    "[#4] [2026-01-01T07:00:00.000Z] A:  [voice]",
   ].join("\n\n");
 
   test("finds voices and videos only", () => {

@@ -11,11 +11,12 @@ interface Request {
   offsetId: number;
   addOffset: number;
   limit: number;
+  id?: number;
   username?: string;
   peer?: { channelId?: unknown; userId?: unknown };
 }
 
-interface GramJs {
+interface Teleproto {
   Api: Record<string, Make> & {
     messages: Record<string, Make>;
     contacts: Record<string, Make>;
@@ -24,6 +25,11 @@ interface GramJs {
   errors: Record<string, new (args: Tl) => Error>;
   helpers: { returnBigInt(value: number | string): unknown };
   sessions: { StringSession: new (value: string) => unknown };
+}
+
+interface LibraryClient {
+  session: { processEntities(result: unknown): Promise<void> };
+  _entityCache: { add(result: unknown): void };
 }
 
 const CHANNEL_ID = 5000;
@@ -37,24 +43,39 @@ export class FakeTelegram {
   failures: (Error | undefined)[] = [];
   history: Tl[] = [];
   latency = 0;
-  private readonly gram: GramJs;
+  private readonly wholeRich = new Map<number, Tl>();
+  private readonly gram: Teleproto;
 
   constructor(packageDist: string) {
     const require = createRequire(realpathSync(join(packageDist, "cli.js")));
     this.gram = {
-      ...require("telegram"),
-      sessions: require("telegram/sessions"),
-    } as GramJs;
+      ...require("teleproto"),
+      sessions: require("teleproto/sessions"),
+    } as Teleproto;
     const { TelegramClient, sessions } = this.gram;
     this.client = new TelegramClient(new sessions.StringSession(""), 1, "x", {});
-    Object.assign(this.client, { invoke: (request: Request) => this.invoke(request) });
+    // The wire is replaced below `TelegramClient.invoke`, so what the preload
+    // puts on that method runs here as it does in the owner.
+    const wire = require("teleproto/client/rpc/invoke") as {
+      invoke(client: unknown, request: Request, ...rest: unknown[]): unknown;
+    };
+    const others = wire.invoke;
+    wire.invoke = async (client, request, ...rest) => {
+      if (client !== this.client) return others(client, request, ...rest);
+      const result = await this.invoke(request);
+      // As the library does with every answer: later calls look peers up there.
+      const { session, _entityCache } = this.client as unknown as LibraryClient;
+      await session.processEntities(result);
+      _entityCache.add(result);
+      return result;
+    };
   }
 
   get service(): HistoryService {
     return {
       client: this.client as unknown as NonNullable<HistoryService["client"]>,
       ensureConnected: async () => true,
-      resolvePeer: async (chatId) => chatId,
+      resolvePeerToRead: async (chatId) => chatId,
     };
   }
 
@@ -79,6 +100,22 @@ export class FakeTelegram {
   say(id: number, args: Tl = {}, type = "Message"): void {
     const common = { id, peerId: this.group(), date: START + id, message: `text ${id}` };
     this.history.push(this.make(type, { ...common, fromId: this.user(1), ...args }));
+  }
+
+  /** A rich message: no text of its own; `whole` is what Telegram sends when asked. */
+  sayRich(id: number, blocks: Tl[], whole?: Tl[]): void {
+    const rich = (content: Tl[], part: boolean) =>
+      this.make("RichMessage", { blocks: content, part, photos: [], documents: [] });
+    this.say(id, { message: "", richMessage: rich(blocks, whole !== undefined) });
+    if (whole) this.wholeRich.set(id, rich(whole, false));
+  }
+
+  forgetWhole(): void {
+    this.wholeRich.clear();
+  }
+
+  plain(text: string): Tl {
+    return this.make("TextPlain", { text });
   }
 
   fill(count: number): void {
@@ -129,6 +166,7 @@ export class FakeTelegram {
     if (request.className === "users.GetUsers") {
       return this.people().filter((user) => user.self);
     }
+    if (request.className === "messages.GetRichMessage") return this.whole(request);
     if (request.className !== "messages.GetHistory") {
       throw new Error(`unexpected request ${request.className}`);
     }
@@ -136,7 +174,8 @@ export class FakeTelegram {
     const failure = this.failures.shift();
     if (failure) throw failure;
     const newestFirst = [...this.history].sort((a, b) => Number(b.id) - Number(a.id));
-    const index = newestFirst.findIndex((item) => Number(item.id) < request.offsetId);
+    const offsetId = request.offsetId || Number.POSITIVE_INFINITY;
+    const index = newestFirst.findIndex((item) => Number(item.id) < offsetId);
     const start = (index === -1 ? newestFirst.length : index) + request.addOffset;
     const messages = newestFirst.slice(Math.max(0, start), start + request.limit);
     const Messages = this.gram.Api.messages.ChannelMessages as Make;
@@ -144,6 +183,22 @@ export class FakeTelegram {
       pts: 1,
       count: this.history.length,
       messages,
+      topics: [],
+      users: this.people(),
+      chats: this.chats(),
+    });
+  }
+
+  private whole(request: Request): unknown {
+    const richMessage = this.wholeRich.get(request.id ?? 0);
+    if (!richMessage) throw new Error("400: MESSAGE_ID_INVALID");
+    const Messages = this.gram.Api.messages.Messages as Make;
+    const message = this.make("Message", {
+      ...{ id: request.id, peerId: this.group(), date: START, message: "" },
+      richMessage,
+    });
+    return new Messages({
+      messages: [message],
       topics: [],
       users: this.people(),
       chats: this.chats(),

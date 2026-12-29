@@ -93,7 +93,7 @@
           "type": "boolean"
         },
         "logLevel": {
-          "description": "GramJS log level (TELEGRAM_LOG_LEVEL)",
+          "description": "Log level of the Telegram library (TELEGRAM_LOG_LEVEL)",
           "type": "string",
           "enum": [
             "none",

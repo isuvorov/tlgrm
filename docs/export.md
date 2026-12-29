@@ -103,9 +103,13 @@ After about 45 seconds the part ends and the caller asks for the next one, so no
 request stays open long enough for a proxy or an MCP client to drop it. 22,000
 messages take about five minutes.
 
-`@overpod/mcp-telegram` has no such tool: the preload registers it in the owner
+`@overpod/mcp-telegram` has a tool of the same name that reads newest first and cannot
+continue an earlier export. The preload puts ours in its place in the owner
 (`src/owner-preload.ts`, `src/owner-export.ts`). If a package upgrade breaks that,
 the owner logs `chat export is unavailable`.
+
+The `text` of a rich message is its content as Markdown, see
+[architecture.md §1](architecture.md#1-who-spawns-what).
 
 ## 6. Telegram limits
 

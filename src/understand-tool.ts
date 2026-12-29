@@ -71,7 +71,7 @@ export function registerUnderstandMedia(params: {
     {
       description:
         "Hear and see a voice message, video note, video, audio or photo in one call: speech with timestamps plus one picture of frames with the second of each. " +
-        "Use it first for any [video_note], [video] or [audio]. Nothing to download. Results are cached per message. " +
+        "Use it first for any [voice], [video message], [video] or [audio]. Nothing to download. Results are cached per message. " +
         "Something in the picture is too small to read: call again with `at` for full-size frames",
       inputSchema: zm.object({
         account: accountArg,

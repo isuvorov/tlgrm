@@ -28,14 +28,24 @@ spawn(nodeBin(), ownerArgs(config), { env: { …, TLGRM_OWNER_PRELOAD: "1" } })
 // → node --import <tlgrm>/owner-preload.ts <package>/dist/cli.js serve
 ```
 
-The preload is the one piece of ours inside the owner. It runs file transfers as
-jobs past the package's 28-second limit (see [files.md §7](files.md#7-long-transfers)),
-writes downloads straight to disk, adds `telegram-export-chat`, which the package
-does not have (see [export.md §5](export.md#5-how-it-works)), relabels round video messages `video_note`
-(see [transcription.md §7](transcription.md#7-video-notes-the-video_note-tag)), and makes
-`telegram-get-replies` work on a message that is itself a reply: Telegram refuses
-`messages.getReplies` there with `MSG_ID_INVALID` or `PEER_ID_INVALID`, so the
-preload reads the 200 messages that follow it and keeps the direct replies (`src/owner-replies.ts`).
+The preload is the one piece of ours inside the owner. It makes four changes:
+
+- **Long transfers.** File transfers run as jobs past the package's 28-second limit
+  (see [files.md §7](files.md#7-long-transfers)).
+- **Export.** `telegram-export-chat` of the package is replaced by ours, which continues
+  an earlier export (see [export.md §5](export.md#5-how-it-works)).
+- **Replies to a reply.** Telegram has no thread for a message that is itself a reply, and
+  the package reports no replies. The preload then reads the 200 messages that follow it and
+  keeps the direct replies (`src/owner-replies.ts`).
+- **Rich messages.** A message with headings, lists or tables arrives with an empty `message`
+  and its content in `richMessage`, which the package does not read. The preload wraps
+  `TelegramClient.invoke` and fills `message` with that content as Markdown, links included,
+  so reading, search, replies and export all show it (`src/owner-rich.ts`). Telegram sends only
+  the beginning of a long one; when messages are read, the rest is requested. If that
+  fails, and in lists of chats, the text ends with `… [the message is longer]`.
+
+A patch that no longer fits the package logs `owner preload failed` with what is lost, and the
+owner keeps running. `tests/owner-preload.test.ts` catches this before a release.
 
 `packageCliPath()` (`src/utils/paths.ts`) resolves the copy pinned in this
 repo's `node_modules` first and a Homebrew-global install second. Owner and

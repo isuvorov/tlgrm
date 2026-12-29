@@ -19,6 +19,12 @@ const PENDING = Symbol("pending");
 const after = (ms: number) =>
   new Promise<typeof PENDING>((done) => setTimeout(done, ms, PENDING));
 
+/** The signal of a call aborts at the package's limit, which a job is there to outlive. */
+const detached = (extra: unknown) => ({
+  ...(extra as object | undefined),
+  signal: new AbortController().signal,
+});
+
 export function withJobs(handler: Handler, firstWaitMs = FIRST_WAIT_MS): Handler {
   const jobs = new Map<string, Promise<Outcome>>();
 
@@ -28,7 +34,7 @@ export function withJobs(handler: Handler, firstWaitMs = FIRST_WAIT_MS): Handler
     const { [JOB_KEY]: _request, ...rest } = args;
 
     if (request.start) {
-      const job = (async () => handler(rest, extra))().then(
+      const job = (async () => handler(rest, detached(extra)))().then(
         (result): Outcome => ({ result }),
         (error): Outcome => ({ error }),
       );

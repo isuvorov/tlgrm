@@ -53,11 +53,16 @@ const { startOwner } = await import(${url(join(real, "master.js"))});
 const { TelegramService } = await import(${url(join(real, "telegram-client.js"))});
 const { FakeTelegram } = await import(${url(join(process.cwd(), "tests/fake-telegram.ts"))});
 const fake = new FakeTelegram(${JSON.stringify(real)});
-fake.fill(${count});
+fake.fill(${count - 1});
+const bold = fake.make("TextBold", { text: fake.plain("Weekly events") });
+const link = fake.make("TextUrl", { text: fake.plain("Meet_up"), url: "https://example.com/a_b", webpageId: fake.id(0) });
+const item = fake.make("PageListItemText", { text: fake.make("TextConcat", { texts: [fake.plain("18:30 "), link] }) });
+const title = fake.make("PageBlockHeading2", { text: bold });
+fake.sayRich(${count}, [title], [title, fake.make("PageBlockList", { items: [item] })]);
 fake.latency = 300;
 const service = new TelegramService(1, "x");
 Object.assign(service, {
-  client: fake.client, ensureConnected: async () => true, connect: async () => true,
+  client: fake.client, connected: true, ensureConnected: async () => true, connect: async () => true,
   getMe: async () => ({ username: "fake" }),
 });
 await startOwner(service, "test", {});
@@ -70,6 +75,8 @@ await startOwner(service, "test", {});
         env: {
           ...process.env,
           TLGRM_OWNER_PRELOAD: "1",
+          // The package refuses hidden folders, and a sandbox may keep its temp in one.
+          MCP_TELEGRAM_FILE_DIRS: tmpdir(),
           TELEGRAM_SESSION_PATH: join(base, "solo", "session"),
         },
         stdio: "inherit",
@@ -88,25 +95,42 @@ await startOwner(service, "test", {});
     rmSync(base, { recursive: true, force: true });
   });
 
+  const richText = "## **Weekly events**\n\n- 18:30 [Meet_up](https://example.com/a_b)";
+
+  const call = async (name: string, args: unknown) => {
+    const response = await fetch(`http://${http.host}:${http.port}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer t",
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+    const body = await response.text();
+    const data = body.match(/^data:(.*)$/m)?.[1] ?? body;
+    return JSON.parse(data).result.content[0].text as string;
+  };
+
+  test("a rich message is read whole, with its links", async () => {
+    const listing = await call("telegram-read-messages", {
+      chatId: "@example",
+      limit: 2,
+    });
+    assert.ok(listing.includes(richText.replaceAll("\n", "\n  ")), listing);
+    assert.ok(listing.includes(`text ${count - 1}`), listing);
+  });
+
   test("other tools keep answering while the history is read", async () => {
     const url = `http://${http.host}:${http.port}/mcp`;
     const status = async () => {
       const started = Date.now();
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          authorization: "Bearer t",
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name: "telegram-status", arguments: {} },
-        }),
-      });
-      assert.ok(!(await response.text()).includes("timed out"));
+      assert.ok(!(await call("telegram-status", {})).includes("timed out"));
       return Date.now() - started;
     };
 
@@ -129,6 +153,7 @@ await startOwner(service, "test", {});
       lines.map((line) => JSON.parse(line).id),
       Array.from({ length: count }, (_, i) => i + 1),
     );
+    assert.equal(JSON.parse(lines.at(-1) ?? "").text, richText);
     assert.ok(waits.length > 3);
     assert.ok(
       Math.max(...waits) < 3000,

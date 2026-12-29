@@ -202,8 +202,8 @@ Recognition is local and offline: GigaAM v4 (Russian + English) through the
 with nothing installed globally. The text is cached per message, so a repeated
 call is instant, and no Premium is needed. The host needs `ffmpeg` and ~250 MB
 for the model, which is downloaded on the first call or pulled ahead of time
-with `npx brfly pull gigaam`. Round video messages show up as `[video_note]` in
-`telegram-read-messages`.
+with `npx brfly pull gigaam`. Voices show up as `[voice]` and
+round video messages as `[video message]` in `telegram-read-messages`.
 
 **→ [docs/transcription.md](docs/transcription.md)**: how a call runs, model
 storage and loading, cache, errors, limits and a `curl` check.
@@ -295,7 +295,7 @@ The `$schema` line gives editors completion and inline docs for every setting. J
 
 Accounts are **discovered**: every subdirectory of the session base holding a `session` file counts. Set `TLGRM_ACCOUNTS` (or `accounts`) to override.
 
-`TELEGRAM_USE_WSS` and `TELEGRAM_PROXY_*` cannot be combined: GramJS does not support SSL over a proxy and silently prefers the proxy.
+`TELEGRAM_USE_WSS` and `TELEGRAM_PROXY_*` cannot be combined: a client has one transport, and the proxy wins.
 
 `tlgrm info` prints which config file was read, the session base and the log base — the first thing to check when a setting looks ignored.
 

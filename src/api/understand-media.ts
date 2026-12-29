@@ -219,7 +219,7 @@ export function framesAt(
   });
 }
 
-const MEDIA_LINE = /\[(?:audio|video|video_note)(?:: [^\]\n]*)?\]/;
+const MEDIA_LINE = /\[(?:voice|audio|video|video message)(?:: [^\]\n]*)?\]/;
 const MESSAGE_START = /^\[#(\d+)\] \[/;
 const MAX_INLINE = 1500;
 

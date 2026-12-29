@@ -71,7 +71,7 @@ export interface HistoryService {
   client?: HistoryClient | null;
   lastError?: string;
   ensureConnected(): Promise<boolean>;
-  resolvePeer(chatId: string): Promise<unknown>;
+  resolvePeerToRead(chatId: string): Promise<unknown>;
   markUnhealthy?(reason: string): void;
 }
 
@@ -160,11 +160,16 @@ async function openChat(
   chatId: string,
 ): Promise<{ id: string; entity: Sender }> {
   const client = await connected(service);
-  const peer = await service.resolvePeer(chatId);
-  const entity =
-    typeof peer === "string" ? await client.getEntity(peer) : (peer as Sender);
+  const peer = await service.resolvePeerToRead(chatId);
+  const entity = isBarePeer(peer) ? await client.getEntity(peer) : (peer as Sender);
   if (!entity) throw new Error(`Cannot find chat "${chatId}"`);
   return { id: String(await client.getPeerId(entity)), entity };
+}
+
+/** An address without the chat's name: an @username or an input peer. */
+function isBarePeer(peer: unknown): boolean {
+  if (typeof peer === "string") return true;
+  return Boolean((peer as Typed | undefined)?.className?.startsWith("InputPeer"));
 }
 
 async function readPage(
@@ -195,6 +200,9 @@ async function readPage(
 }
 
 function floodSeconds(error: unknown): number | undefined {
+  // The number itself where the library gives it: its wording has changed before.
+  const { seconds } = (error ?? {}) as { seconds?: unknown };
+  if (typeof seconds === "number") return seconds;
   const match = errorMessage(error).match(
     /FLOOD_(?:PREMIUM_)?WAIT_(\d+)|wait of (\d+) seconds/i,
   );

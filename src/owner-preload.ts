@@ -1,9 +1,8 @@
 import { realpathSync } from "node:fs";
-import { findPackageJSON } from "node:module";
+import { createRequire, findPackageJSON } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXPORT_TOOL } from "./export-format.ts";
-import { downloadMediaToFile } from "./owner-download.ts";
 import {
   type ExportRequest,
   exportHistory,
@@ -11,45 +10,7 @@ import {
 } from "./owner-export.ts";
 import { withJobs } from "./owner-jobs.ts";
 import { type GetReplies, withReplyFallback } from "./owner-replies.ts";
-
-/** Label the package's media info gets for a round video message. */
-export const VIDEO_NOTE_TYPE = "video_note";
-
-interface MediaInfo {
-  type: string;
-  [key: string]: unknown;
-}
-
-interface TlObject {
-  className?: string;
-  roundMessage?: boolean;
-}
-
-interface MediaLike {
-  document?: { attributes?: TlObject[] };
-}
-
-/** True for a message media whose video attribute carries `roundMessage`. */
-export function isVideoNote(media: unknown): boolean {
-  const attributes = (media as MediaLike | undefined)?.document?.attributes;
-  if (!Array.isArray(attributes)) return false;
-  return attributes.some(
-    (attr) => attr?.className === "DocumentAttributeVideo" && attr.roundMessage === true,
-  );
-}
-
-type Extract = (this: unknown, media: unknown) => MediaInfo | undefined;
-
-/** Wrap `extractMediaInfo` so a round video comes back as `video_note`. */
-export function withVideoNotes(original: Extract): Extract {
-  return function (this: unknown, media: unknown) {
-    const info = original.call(this, media);
-    if (info?.type === "video" && isVideoNote(media)) {
-      return { ...info, type: VIDEO_NOTE_TYPE };
-    }
-    return info;
-  };
-}
+import { type Invoke, withRichText } from "./owner-rich.ts";
 
 type RegisterTool = (
   this: unknown,
@@ -57,14 +18,6 @@ type RegisterTool = (
   config: unknown,
   handler: (args: Record<string, unknown>, extra?: unknown) => unknown,
 ) => unknown;
-
-interface ServiceClass {
-  prototype: {
-    extractMediaInfo?: Extract;
-    downloadMedia?: unknown;
-    getReplies?: GetReplies;
-  };
-}
 
 async function ownerServer(
   packageFile: string,
@@ -84,8 +37,7 @@ async function patchJobs(packageFile: string): Promise<void> {
   };
 }
 
-const EXPORT_NEIGHBOUR = "telegram-read-messages";
-
+/** Put our export in place of the package's: it continues an earlier one. */
 async function patchExport(packageFile: string): Promise<void> {
   const { TelegramService } = (await import(pathToFileURL(packageFile).href)) as {
     TelegramService?: { prototype: { loadSession?: () => Promise<boolean> } };
@@ -102,38 +54,35 @@ async function patchExport(packageFile: string): Promise<void> {
   const { prototype } = await ownerServer(packageFile);
   const registerTool = prototype.registerTool;
   prototype.registerTool = function (name, config, handler) {
-    if (name === EXPORT_NEIGHBOUR) {
-      registerTool.call(this, EXPORT_TOOL, { description: "Chat history" }, (args) => {
-        if (!service) throw new Error("the Telegram connection is still starting");
-        return exportHistory(service, args as unknown as ExportRequest);
-      });
-    }
-    return registerTool.call(this, name, config, handler);
+    if (name !== EXPORT_TOOL) return registerTool.call(this, name, config, handler);
+    return registerTool.call(this, name, { description: "Chat history" }, (args) => {
+      if (!service) throw new Error("the Telegram connection is still starting");
+      return exportHistory(service, args as unknown as ExportRequest);
+    });
   };
 }
 
-async function patchService(packageFile: string): Promise<void> {
+async function patchReplies(packageFile: string): Promise<void> {
   const { TelegramService } = (await import(pathToFileURL(packageFile).href)) as {
-    TelegramService?: ServiceClass;
+    TelegramService?: { prototype: { getReplies?: GetReplies } };
   };
+  const { describeContent } = (await import(
+    pathToFileURL(join(dirname(packageFile), "message-media.js")).href
+  )) as { describeContent?: (message: unknown) => unknown };
   const proto = TelegramService?.prototype;
-  if (typeof proto?.extractMediaInfo === "function") {
-    proto.extractMediaInfo = withVideoNotes(proto.extractMediaInfo);
-  } else {
-    console.error(
-      "[tlgrm] extractMediaInfo not found — video notes stay labelled `video`",
-    );
-  }
-  if (typeof proto?.downloadMedia === "function") {
-    proto.downloadMedia = downloadMediaToFile;
-  } else {
-    console.error("[tlgrm] downloadMedia not found — big files are held in memory");
-  }
-  if (typeof proto?.getReplies === "function") {
-    proto.getReplies = withReplyFallback(proto.getReplies);
-  } else {
-    console.error("[tlgrm] getReplies not found — replies to a reply stay an error");
-  }
+  if (!proto?.getReplies) throw new Error("getReplies not found");
+  if (!describeContent) throw new Error("describeContent not found");
+  proto.getReplies = withReplyFallback(proto.getReplies, describeContent);
+}
+
+async function patchRichText(packageFile: string): Promise<void> {
+  const { TelegramClient } = createRequire(packageFile)("teleproto") as {
+    TelegramClient?: { prototype: { invoke?: Invoke; getRichMessage?: unknown } };
+  };
+  const proto = TelegramClient?.prototype;
+  if (!proto?.invoke) throw new Error("invoke not found");
+  if (!proto.getRichMessage) throw new Error("getRichMessage not found");
+  proto.invoke = withRichText(proto.invoke);
 }
 
 async function patchOwner(): Promise<void> {
@@ -150,7 +99,8 @@ async function patchOwner(): Promise<void> {
   }
   const patches = {
     "transfers stay limited to 28 seconds": patchJobs,
-    "video notes stay labelled `video`": patchService,
+    "replies to a reply look empty": patchReplies,
+    "rich messages look empty": patchRichText,
     "chat export is unavailable": patchExport,
   };
   for (const [loss, patch] of Object.entries(patches)) {

@@ -105,7 +105,7 @@ export const userConfigSchema = z
         logLevel: z
           .enum(["none", "error", "warn", "info", "debug"])
           .optional()
-          .describe("GramJS log level (TELEGRAM_LOG_LEVEL)"),
+          .describe("Log level of the Telegram library (TELEGRAM_LOG_LEVEL)"),
       })
       .strict()
       .optional()
